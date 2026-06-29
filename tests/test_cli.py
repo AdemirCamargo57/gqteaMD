@@ -13,8 +13,10 @@ from gqteaMD.cli import (
     _build_xtb_force_provider,
     _default_log_name_for_xyz,
     _gaussian_command_from_home,
+    _gqteamd_version,
     _read_output_restart,
     _restart_bool,
+    main,
     run_config_command,
     _steps_from_args,
 )
@@ -27,6 +29,17 @@ from gqteaMD.forces.uff import UFFForceProvider
 from gqteaMD.forces.xtb import XTBCommandForceProvider, XTBForceProvider
 from gqteaMD.io.restart import write_restart
 from gqteaMD.io.xyz import read_xyz
+
+
+def test_version_flag_prints_metadata_version(capsys):
+    """The --version flag should print the package version and exit cleanly."""
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+
+    assert exc_info.value.code == 0
+    output = capsys.readouterr().out
+    assert output.startswith("gqteaMD ")
+    assert _gqteamd_version() in output
 
 
 def test_steps_from_total_time_and_timestep():

@@ -12,6 +12,7 @@ from gqteaMD.forces.base import ForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 from gqteaMD.io.restart import write_restart
 from gqteaMD.io.xyz import append_xyz_frame, write_xyz_frame
+from gqteaMD.thermostats.base import Thermostat
 
 
 class Simulation:
@@ -23,12 +24,14 @@ class Simulation:
         state: State,
         integrator: VelocityVerletIntegrator,
         force_provider: ForceProvider,
+        thermostat: Thermostat | None = None,
     ):
         """Store the objects that define one MD simulation."""
         self.system = system
         self.state = state
         self.integrator = integrator
         self.force_provider = force_provider
+        self.thermostat = thermostat
 
     def initialize_forces(self) -> None:
         """Compute forces for the initial state before integration begins."""
@@ -84,6 +87,8 @@ class Simulation:
         for _ in range(steps):
             calculation_started = perf_counter()
             self.state = self.integrator.step(self.system, self.state, self.force_provider)
+            if self.thermostat is not None:
+                self.state = self.thermostat.apply(self.system, self.state)
             calculation_time_s = perf_counter() - calculation_started
             if geometry_path is not None:
                 self._write_geometry(geometry_path)

@@ -24,6 +24,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
   - [`[force_provider]`](#force_provider)
   - [`[output]`](#output)
   - [`[restart]`](#restart)
+  - [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)
 - [9. Harmonic Force Provider](#9-harmonic-force-provider)
 - [10. Classical Force Provider](#10-classical-force-provider)
 - [11. UFF Force Provider](#11-uff-force-provider)
@@ -103,6 +104,16 @@ On Linux or macOS shells, quote the optional dependency expression:
 ```bash
 python -m pip install -e ".[dev]"
 ```
+
+Confirm the installation and check the version:
+
+```powershell
+gqteaMD --version
+```
+
+This prints `gqteaMD <version>`, where the version comes from the installed
+package metadata defined in `pyproject.toml`. After bumping the version, reinstall
+the package so `gqteaMD --version` reports the new number.
 
 ### Updating `gqteaMD.exe` After Code Changes
 
@@ -484,6 +495,17 @@ For a quick test without Gaussian, use the harmonic provider:
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider harmonic
 ```
 
+To start a direct XYZ run with thermal velocities instead of starting from
+rest, add `--temperature` in kelvin. Use `--seed` for reproducible velocities:
+
+```powershell
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff --temperature 300 --seed 12345
+```
+
+gqteaMD draws Maxwell-Boltzmann velocities at the requested temperature, removes
+the net center-of-mass drift, and rescales so the reported initial temperature
+matches the requested value.
+
 For a small UFF run without Gaussian or a TOML file, use:
 
 ```powershell
@@ -605,6 +627,11 @@ That means the simulation cell is orthorhombic.
 [dynamics]
 timestep_fs = 0.5
 steps = 100
+temperature_K = 300.0
+seed = 12345
+remove_com_motion = true
+thermostat = "bussi"
+thermostat_tau_fs = 100.0
 ```
 
 Required fields:
@@ -612,7 +639,34 @@ Required fields:
 - `timestep_fs`: MD timestep in femtoseconds.
 - `steps`: number of MD integration steps.
 
-The first version uses velocity Verlet integration in the NVE style. Thermostats and barostats are planned extension points, but are not implemented yet.
+Optional fields:
+
+- `temperature_K`: when set, gqteaMD draws initial atomic velocities from a
+  Maxwell-Boltzmann distribution at this temperature. The velocities are
+  rescaled so the reported initial temperature matches `temperature_K` exactly.
+  This field is ignored when an explicit `velocities` block is present or when
+  the run resumes from a restart file, because those already provide velocities.
+  `temperature_K` is also the target temperature when a thermostat is enabled.
+- `seed`: optional integer random seed for reproducible velocity generation and
+  thermostat noise. Using the same seed and geometry reproduces the same run.
+- `remove_com_motion`: when `true` (the default), the net center-of-mass drift
+  is removed from the generated velocities so the system has zero total
+  momentum.
+- `thermostat`: optional temperature-control method. `"none"` (the default)
+  runs constant-energy NVE dynamics. `"bussi"` enables the
+  Bussi-Donadio-Parrinello stochastic velocity-rescaling (CSVR) thermostat for
+  canonical NVT sampling. A thermostat requires `temperature_K`.
+- `thermostat_tau_fs`: thermostat relaxation time in femtoseconds. Larger values
+  couple to the heat bath more weakly. The default is `100.0`.
+
+gqteaMD integrates with velocity Verlet. Without a thermostat the dynamics are
+NVE (constant energy), and the center-of-mass motion removed at initialization
+stays removed throughout the run. With the Bussi thermostat the dynamics sample
+the canonical (NVT) ensemble at `temperature_K`. Barostats are a planned
+extension point and are not implemented yet.
+
+See [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)
+for details.
 
 ### `[force_provider]`
 
@@ -692,6 +746,56 @@ The restart file stores:
 
 When a run is resumed, `steps` in `[dynamics]` means the number of additional
 steps to run after loading the restart state.
+
+### Thermostat (NVT Temperature Control)
+
+By default gqteaMD runs constant-energy NVE dynamics: the total energy is
+conserved and the temperature is free to drift. To hold the temperature near a
+target value and sample the canonical (NVT) ensemble, enable a thermostat in the
+`[dynamics]` section.
+
+The available thermostat is the Bussi-Donadio-Parrinello stochastic
+velocity-rescaling thermostat (CSVR), described in Bussi, Donadio, and
+Parrinello, J. Chem. Phys. 126, 014101 (2007). Each step it rescales all
+velocities by a single stochastic factor so the kinetic energy relaxes toward
+the target while reproducing the correct canonical fluctuations.
+
+```toml
+[dynamics]
+timestep_fs = 0.5
+steps = 1000
+temperature_K = 300.0
+thermostat = "bussi"
+thermostat_tau_fs = 100.0
+seed = 12345
+```
+
+Fields:
+
+- `thermostat`: `"none"` (default, NVE) or `"bussi"` (NVT). A thermostat
+  requires `temperature_K`, which is used as the target temperature.
+- `thermostat_tau_fs`: relaxation time in femtoseconds. Smaller values couple
+  more strongly to the heat bath and equilibrate faster but perturb the
+  dynamics more; larger values are gentler. A common choice is many times the
+  timestep, for example `50`-`200` fs. The default is `100.0`.
+- `seed`: shared with velocity initialization. Setting it makes both the initial
+  velocities and the thermostat noise reproducible.
+
+Notes:
+
+- Because the thermostat exchanges energy with a virtual heat bath, the
+  `total_eV` column in the log is no longer conserved under NVT. That is
+  expected: the thermostat is doing work on the system to control temperature.
+- The thermostat rescales every velocity by the same factor, so a system that
+  started with zero center-of-mass momentum keeps it.
+- The reported temperature uses `3N - 3` degrees of freedom, the same
+  convention used to define the thermostat target.
+
+Direct XYZ runs enable the same thermostat with command-line flags:
+
+```powershell
+gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
+```
 
 ## 9. Harmonic Force Provider
 
@@ -1268,6 +1372,12 @@ Gaussian conversion constants:
 1 Hartree/Bohr = 51.422067 eV/angstrom
 ```
 
+The reported instantaneous temperature uses `3N - 3` kinetic degrees of freedom,
+where `N` is the number of atoms. The three subtracted degrees of freedom
+account for overall center-of-mass translation, matching the convention used by
+common MD codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. A
+single atom therefore reports a temperature of zero.
+
 ## 18. Testing
 
 Run the test suite:
@@ -1386,9 +1496,8 @@ Get-ChildItem .\gqteaMD -Recurse
 
 The first version does not yet include:
 
-- Thermostats.
 - Barostats.
-- Initial velocity generation from temperature.
+- Thermostats other than Bussi (CSVR), such as Nose-Hoover or Berendsen.
 - Classical dihedral and Coulomb force-field terms.
 - Constraints.
 - Standard force-field topology readers.

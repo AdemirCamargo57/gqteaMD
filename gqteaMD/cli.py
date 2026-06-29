@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from importlib.metadata import PackageNotFoundError, version as _package_version
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ from gqteaMD.config import load_config
 from gqteaMD.core.cell import Cell
 from gqteaMD.core.masses import masses_for_symbols
 from gqteaMD.core.state import State, System
+from gqteaMD.core.velocities import maxwell_boltzmann_velocities
 from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicBond, LennardJonesType
 from gqteaMD.forces.gaussian import GaussianForceProvider
 from gqteaMD.forces.mock import HarmonicForceProvider
@@ -21,14 +23,29 @@ from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 from gqteaMD.io.restart import read_restart
 from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
+from gqteaMD.thermostats.bussi import BussiThermostat
 
 
 DEFAULT_GAUSSIAN_ROUTE = "# B3LYP/6-31G(d) SCF=Tight"
 
 
+def _gqteamd_version() -> str:
+    """Return the installed gqteaMD version, or 'unknown' when not installed."""
+    try:
+        return _package_version("gqteaMD")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def main(argv: list[str] | None = None) -> int:
     """Parse command-line arguments and dispatch the requested subcommand."""
     parser = argparse.ArgumentParser(prog="gqteaMD")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"gqteaMD {_gqteamd_version()}",
+        help="Show the gqteaMD version and exit",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
     run_parser = subparsers.add_parser("run", help="Run a molecular dynamics simulation")
     run_parser.add_argument("input", help="Path to a TOML configuration file or an XYZ geometry file")
@@ -59,6 +76,29 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--forces", help="Optional output force frame path, usually ending in .for")
     run_parser.add_argument("--log-interval", type=int, default=1, help="Write output every N steps")
     run_parser.add_argument("--k", type=float, default=0.1, help="Harmonic force constant in eV/angstrom^2")
+    run_parser.add_argument(
+        "--temperature",
+        type=float,
+        help="Initial temperature in K. Generates Maxwell-Boltzmann velocities for XYZ runs",
+    )
+    run_parser.add_argument(
+        "--seed",
+        type=int,
+        help="Random seed for reproducible initial-velocity generation",
+    )
+    run_parser.add_argument(
+        "--thermostat",
+        choices=("none", "bussi"),
+        default="none",
+        help="Thermostat for NVT temperature control (XYZ runs). Requires --temperature",
+    )
+    run_parser.add_argument(
+        "--thermostat-tau-fs",
+        dest="thermostat_tau_fs",
+        type=float,
+        default=100.0,
+        help="Thermostat relaxation time in femtoseconds",
+    )
     run_parser.add_argument("--bond-detection-scale", type=float, default=1.2, help="UFF bond detection scale")
     args = parser.parse_args(argv)
 
@@ -108,10 +148,19 @@ def run_config_command(config_path: str | Path) -> int:
         velocities = np.zeros_like(positions)
         if "velocities" in config:
             velocities = np.array(config["velocities"], dtype=float)
+        elif config.get("dynamics", {}).get("temperature_K") is not None:
+            dyn = config["dynamics"]
+            velocities = maxwell_boltzmann_velocities(
+                system.masses,
+                float(dyn["temperature_K"]),
+                seed=None if dyn.get("seed") is None else int(dyn["seed"]),
+                remove_com=_config_bool(dyn.get("remove_com_motion", True)),
+            )
 
         state = State(positions=positions, velocities=velocities, forces=np.zeros_like(positions))
     dynamics_config = config["dynamics"]
     integrator = VelocityVerletIntegrator(float(dynamics_config["timestep_fs"]))
+    thermostat = _build_thermostat(dynamics_config)
     force_provider = _build_force_provider(config, base_dir, symbols)
 
     trajectory = output_config.get("trajectory", "TRAJEC.xyz")
@@ -119,7 +168,7 @@ def run_config_command(config_path: str | Path) -> int:
     log_interval = int(output_config.get("log_interval", 1))
     restart_interval = restart_config.get("interval")
 
-    simulation = Simulation(system, state, integrator, force_provider)
+    simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
     simulation.run(
         int(dynamics_config["steps"]),
         trajectory_path=_resolve(base_dir, trajectory),
@@ -150,11 +199,16 @@ def run_xyz_command(args: argparse.Namespace) -> int:
         cell = Cell(args.cell[0], args.cell[1], args.cell[2])
 
     system = System(symbols=symbols, masses=np.array(masses_for_symbols(symbols)), cell=cell)
-    state = State(positions=positions, velocities=np.zeros_like(positions), forces=np.zeros_like(positions))
+    if args.temperature is not None:
+        velocities = maxwell_boltzmann_velocities(system.masses, args.temperature, seed=args.seed)
+    else:
+        velocities = np.zeros_like(positions)
+    state = State(positions=positions, velocities=velocities, forces=np.zeros_like(positions))
     integrator = VelocityVerletIntegrator(args.timestep_fs)
+    thermostat = _build_thermostat_from_args(args)
     force_provider = _build_quick_force_provider(args, base_dir)
 
-    simulation = Simulation(system, state, integrator, force_provider)
+    simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
     simulation.run(
         steps,
         trajectory_path=_resolve(base_dir, args.trajectory),
@@ -182,6 +236,43 @@ def _steps_from_args(steps: int | None, time_fs: float | None, timestep_fs: floa
     if not math.isclose(raw_steps, rounded_steps, rel_tol=1e-12, abs_tol=1e-12):
         raise ValueError("--time-fs must be an exact multiple of --dt-fs, or pass --steps explicitly")
     return int(rounded_steps)
+
+
+def _build_thermostat(dynamics_config: dict) -> BussiThermostat | None:
+    """Create a thermostat from the TOML [dynamics] section, or None."""
+    name = dynamics_config.get("thermostat")
+    if name is None:
+        return None
+    name = str(name).strip().lower()
+    if name in {"", "none"}:
+        return None
+    if name == "bussi":
+        if dynamics_config.get("temperature_K") is None:
+            raise ValueError("The Bussi thermostat requires [dynamics] temperature_K")
+        return BussiThermostat(
+            target_temperature_K=float(dynamics_config["temperature_K"]),
+            tau_fs=float(dynamics_config.get("thermostat_tau_fs", 100.0)),
+            timestep_fs=float(dynamics_config["timestep_fs"]),
+            seed=None if dynamics_config.get("seed") is None else int(dynamics_config["seed"]),
+        )
+    raise ValueError(f"Unknown thermostat: {name}")
+
+
+def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | None:
+    """Create a thermostat from direct-XYZ CLI options, or None."""
+    name = getattr(args, "thermostat", "none") or "none"
+    if name == "none":
+        return None
+    if name == "bussi":
+        if args.temperature is None:
+            raise ValueError("--thermostat bussi requires --temperature")
+        return BussiThermostat(
+            target_temperature_K=float(args.temperature),
+            tau_fs=float(args.thermostat_tau_fs),
+            timestep_fs=float(args.timestep_fs),
+            seed=args.seed,
+        )
+    raise ValueError(f"Unknown thermostat: {name}")
 
 
 def _build_quick_force_provider(args: argparse.Namespace, base_dir: Path):

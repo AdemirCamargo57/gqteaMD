@@ -31,12 +31,72 @@ python -m pip install -e .[xtb]
 On platforms where the `xtb` Python wheels are unavailable, install
 `xtb-python` separately, for example with conda-forge.
 
+Check the installed version at any time:
+
+```powershell
+gqteaMD --version
+```
+
 See [USER_MANUAL.md](USER_MANUAL.md) for complete usage instructions.
 
 ## Minimal Run
 
 ```powershell
 gqteaMD run examples/harmonic.toml
+```
+
+## Initial Velocities And Temperature
+
+By default a run starts from rest. To start with thermal velocities, set a
+target temperature. In a TOML file, add it to `[dynamics]`:
+
+```toml
+[dynamics]
+timestep_fs = 0.5
+steps = 100
+temperature_K = 300.0
+seed = 12345
+```
+
+gqteaMD draws initial velocities from a Maxwell-Boltzmann distribution at
+`temperature_K`, removes the net center-of-mass drift, and rescales so the
+reported initial temperature matches the requested value. The optional `seed`
+makes the velocities reproducible. The setting is ignored when explicit
+velocities are supplied or when resuming from a restart file.
+
+Direct XYZ runs use the matching CLI flags:
+
+```powershell
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff --temperature 300 --seed 12345
+```
+
+The reported temperature uses `3N - 3` degrees of freedom, so a single atom
+reports zero.
+
+## Temperature Control (NVT)
+
+Without a thermostat, gqteaMD runs constant-energy NVE dynamics. To hold the
+temperature near a target value and sample the canonical (NVT) ensemble, enable
+the Bussi-Donadio-Parrinello stochastic velocity-rescaling thermostat (CSVR):
+
+```toml
+[dynamics]
+timestep_fs = 0.5
+steps = 1000
+temperature_K = 300.0
+thermostat = "bussi"
+thermostat_tau_fs = 100.0
+```
+
+`thermostat_tau_fs` is the relaxation time in femtoseconds; larger values couple
+to the heat bath more gently. A thermostat requires `temperature_K`. Under NVT
+the logged `total_eV` is no longer conserved, because the thermostat exchanges
+energy with the heat bath to control temperature.
+
+Direct XYZ runs use the matching flags:
+
+```powershell
+gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
 
 ## Classical Run

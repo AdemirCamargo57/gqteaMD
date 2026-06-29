@@ -7,7 +7,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from gqteaMD.core.cell import Cell
-from gqteaMD.core.units import BOLTZMANN_EV_PER_K
+from gqteaMD.core.units import (
+    BOLTZMANN_EV_PER_K,
+    EV_PER_ANGSTROM_PER_AMU_TO_ANGSTROM_PER_FS2,
+)
 
 
 @dataclass(frozen=True)
@@ -80,11 +83,22 @@ class State:
 
     def kinetic_energy(self, masses: np.ndarray) -> float:
         """Compute kinetic energy in electronvolts from velocities and masses."""
-        return float(0.5 * np.sum(masses[:, None] * self.velocities**2) / 0.009648533212331)
+        return float(
+            0.5
+            * np.sum(masses[:, None] * self.velocities**2)
+            / EV_PER_ANGSTROM_PER_AMU_TO_ANGSTROM_PER_FS2
+        )
 
     def temperature(self, masses: np.ndarray) -> float:
-        """Estimate instantaneous temperature from the kinetic energy."""
-        dof = 3 * len(masses)
-        if dof == 0:
+        """Estimate instantaneous temperature from the kinetic energy.
+
+        The kinetic degrees of freedom exclude the three center-of-mass
+        translations (``3N - 3``), matching the convention used by common MD
+        codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. For a
+        single atom there are no internal degrees of freedom, so the
+        temperature is reported as zero.
+        """
+        dof = 3 * len(masses) - 3
+        if dof <= 0:
             return 0.0
         return 2.0 * self.kinetic_energy(masses) / (dof * BOLTZMANN_EV_PER_K)
