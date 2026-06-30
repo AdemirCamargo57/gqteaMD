@@ -211,7 +211,15 @@ Trajectory atom lines contain seven columns: symbol, x, y, z, vx, vy, vz.
 trajectory = "TRAJEC.xyz"
 log = "log.csv"
 log_interval = 1
+wrap_trajectory = false
 ```
+
+Trajectory positions are continuous unwrapped coordinates by default, so a
+molecule that crosses a periodic boundary keeps moving outward instead of
+reappearing on the opposite face (better for diffusion analysis, but molecules
+can be drawn outside the cell). Set `wrap_trajectory = true` — or pass
+`--wrap-trajectory` for direct XYZ runs — to write positions wrapped into the
+box so every atom stays inside it.
 
 TOML and direct XYZ runs also write `GEOMETRY` at every calculation step. Each
 atom line has ten columns: symbol, x, y, z, vx, vy, vz, Fx, Fy, Fz.

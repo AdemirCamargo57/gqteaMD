@@ -697,6 +697,12 @@ Fields:
 - `log`: whitespace-separated MD log path. By default, gqteaMD uses
   `<xyzname>_gqteaMD.log`, where `<xyzname>` is the stem of the input XYZ file.
 - `log_interval`: write output every N steps.
+- `wrap_trajectory`: when `true`, trajectory frames store positions wrapped into
+  the simulation cell so every atom stays inside the box. When `false` (the
+  default), positions are written as continuous unwrapped coordinates, which is
+  better for diffusion analysis but lets molecules drift outside the drawn cell.
+  Wrapping is per-atom, so a molecule straddling a cell face is split across
+  opposite sides.
 
 Trajectory and log files are appended if they already exist.
 
@@ -1290,7 +1296,12 @@ H       0.95720000       0.00000000       0.00000000
 H      -0.23998720       0.92662721       0.00000000
 ```
 
-Coordinates are written in angstrom.
+Coordinates are written in angstrom. By default they are continuous unwrapped
+coordinates, so a molecule that crosses a periodic boundary keeps moving outward
+in the trajectory rather than reappearing on the opposite face. This is correct
+for diffusion analysis but means molecules can be drawn outside the cell. Set
+`wrap_trajectory = true` in `[output]` (or pass `--wrap-trajectory` for direct
+XYZ runs) to write positions wrapped into the box instead.
 
 If the trajectory file already exists, new frames are appended to the end of
 the file.

@@ -75,6 +75,12 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--velocities", help="Optional output velocity frame path, usually ending in .vel")
     run_parser.add_argument("--forces", help="Optional output force frame path, usually ending in .for")
     run_parser.add_argument("--log-interval", type=int, default=1, help="Write output every N steps")
+    run_parser.add_argument(
+        "--wrap-trajectory",
+        dest="wrap_trajectory",
+        action="store_true",
+        help="Write trajectory positions wrapped into the cell instead of unwrapped",
+    )
     run_parser.add_argument("--k", type=float, default=0.1, help="Harmonic force constant in eV/angstrom^2")
     run_parser.add_argument(
         "--temperature",
@@ -166,6 +172,7 @@ def run_config_command(config_path: str | Path) -> int:
     trajectory = output_config.get("trajectory", "TRAJEC.xyz")
     log = output_config.get("log", _default_log_name_from_config(config))
     log_interval = int(output_config.get("log_interval", 1))
+    wrap_trajectory = _config_bool(output_config.get("wrap_trajectory", False))
     restart_interval = restart_config.get("interval")
 
     simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
@@ -177,6 +184,7 @@ def run_config_command(config_path: str | Path) -> int:
         log_interval=log_interval,
         restart_path=restart_path,
         restart_interval=None if restart_interval is None else int(restart_interval),
+        wrap_trajectory=wrap_trajectory,
     )
     return 0
 
@@ -217,6 +225,7 @@ def run_xyz_command(args: argparse.Namespace) -> int:
         velocity_path=None if args.velocities is None else _resolve(base_dir, args.velocities),
         force_path=None if args.forces is None else _resolve(base_dir, args.forces),
         log_interval=args.log_interval,
+        wrap_trajectory=args.wrap_trajectory,
     )
     return 0
 

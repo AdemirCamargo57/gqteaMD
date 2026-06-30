@@ -104,6 +104,57 @@ def test_trajectory_uses_unwrapped_positions(tmp_path):
     assert atom_lines[0].split()[4:] == ["0.01000000", "0.02000000", "0.03000000"]
 
 
+def test_wrap_trajectory_keeps_positions_inside_cell(tmp_path):
+    """Wrapped trajectory output should keep all atom coordinates inside the cell."""
+    wrapped_path = tmp_path / "wrapped.xyz"
+    unwrapped_path = tmp_path / "unwrapped.xyz"
+    cell = Cell(5.0, 5.0, 5.0)
+    system = System(["H", "H"], np.array([1.0, 1.0]), cell)
+    # Atoms moving fast enough to cross the 5 A cell within a few steps.
+    state = State(
+        positions=np.array([[2.5, 2.5, 2.5], [2.5, 2.5, 2.5]]),
+        velocities=np.array([[0.5, 0.0, 0.0], [-0.5, 0.0, 0.0]]),
+        forces=np.zeros((2, 3)),
+    )
+
+    Simulation(system, State(**_state_kwargs(state)), VelocityVerletIntegrator(1.0), HarmonicForceProvider(0.0)).run(
+        steps=40, trajectory_path=wrapped_path, wrap_trajectory=True
+    )
+    Simulation(system, State(**_state_kwargs(state)), VelocityVerletIntegrator(1.0), HarmonicForceProvider(0.0)).run(
+        steps=40, trajectory_path=unwrapped_path, wrap_trajectory=False
+    )
+
+    _symbols, wrapped_positions, _comment = read_xyz(wrapped_path)
+    assert wrapped_positions.min() >= 0.0
+    assert wrapped_positions.max() < 5.0
+
+    # The default unwrapped output should let coordinates leave the cell.
+    all_unwrapped = _read_all_frames(unwrapped_path)
+    assert all_unwrapped.max() >= 5.0 or all_unwrapped.min() < 0.0
+
+
+def _state_kwargs(state):
+    """Return constructor kwargs to clone a state for independent runs."""
+    return {
+        "positions": np.array(state.positions, copy=True),
+        "velocities": np.array(state.velocities, copy=True),
+        "forces": np.array(state.forces, copy=True),
+    }
+
+
+def _read_all_frames(path):
+    """Collect every numeric coordinate from a multi-frame XYZ file."""
+    values = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) >= 4:
+            try:
+                values.extend(float(p) for p in parts[1:4])
+            except ValueError:
+                continue
+    return np.array(values)
+
+
 def test_final_cartesian_outputs_replace_existing_files(tmp_path):
     """Final Cartesian outputs should contain only the last state frame."""
     position_path = tmp_path / "pos.xyz"

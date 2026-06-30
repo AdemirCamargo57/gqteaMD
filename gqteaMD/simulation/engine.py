@@ -57,8 +57,14 @@ class Simulation:
         log_interval: int = 1,
         restart_path: str | Path | None = None,
         restart_interval: int | None = None,
+        wrap_trajectory: bool = False,
     ) -> State:
-        """Run the requested number of MD steps and write configured outputs."""
+        """Run the requested number of MD steps and write configured outputs.
+
+        When ``wrap_trajectory`` is true, trajectory frames store positions
+        wrapped into the simulation cell instead of continuous unwrapped
+        coordinates.
+        """
         if steps < 0:
             raise ValueError("Number of steps must be non-negative")
         if log_interval <= 0:
@@ -72,7 +78,7 @@ class Simulation:
             calculation_time_s = perf_counter() - calculation_started
 
         if trajectory_path is not None:
-            self._write_frame(trajectory_path)
+            self._write_frame(trajectory_path, wrap_trajectory)
         if geometry_path is not None:
             self._write_geometry(geometry_path)
         if velocity_path is not None:
@@ -94,7 +100,7 @@ class Simulation:
                 self._write_geometry(geometry_path)
             if self.state.step % log_interval == 0:
                 if trajectory_path is not None:
-                    self._write_frame(trajectory_path)
+                    self._write_frame(trajectory_path, wrap_trajectory)
                 if velocity_path is not None:
                     self._write_velocities(velocity_path)
                 if force_path is not None:
@@ -105,13 +111,23 @@ class Simulation:
         self._write_final_outputs(final_position_path, final_velocity_path, final_force_path, final_geometry_path)
         return self.state
 
-    def _write_frame(self, trajectory_path: str | Path) -> None:
-        """Append the current geometry and velocity frame to the trajectory file."""
+    def _write_frame(self, trajectory_path: str | Path, wrap_trajectory: bool = False) -> None:
+        """Append the current geometry and velocity frame to the trajectory file.
+
+        Positions are wrapped into the cell when ``wrap_trajectory`` is true, and
+        written as continuous unwrapped coordinates otherwise. Wrapping is
+        per-atom, so a molecule straddling a cell face is split across opposite
+        sides, matching the simulation's internal periodic coordinates.
+        """
+        if wrap_trajectory:
+            positions, _images = self.system.cell.wrap(self.state.positions)
+        else:
+            positions = self.state.unwrapped_positions(self.system.cell)
         comment = f"step={self.state.step} time_fs={self.state.time_fs:.8f} energy_eV={self.state.energy}"
         append_xyz_frame(
             trajectory_path,
             self.system.symbols,
-            self.state.unwrapped_positions(self.system.cell),
+            positions,
             comment,
             self.state.velocities,
         )
