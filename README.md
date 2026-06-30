@@ -7,6 +7,7 @@ The initial implementation supports:
 - XYZ input and XYZ trajectory output.
 - Orthorhombic simulation cells with periodic wrapping.
 - Velocity Verlet NVE propagation.
+- Bussi (CSVR) thermostat for NVT, and Tully fewest-switches surface hopping for excited-state (nonadiabatic) dynamics.
 - Swappable force providers.
 - A simple classical force provider with harmonic bonds and Lennard-Jones nonbonded interactions.
 - A first UFF provider with automatic bond detection, atom typing, harmonic bonds, harmonic angles, and Lennard-Jones interactions.
@@ -98,6 +99,68 @@ Direct XYZ runs use the matching flags:
 ```powershell
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
+
+## Nonadiabatic Dynamics (Surface Hopping)
+
+gqteaMD implements Tully's fewest-switches surface hopping (FSSH) for excited-state
+dynamics, following the method choices of the Newton-X platform. The nuclei move on
+one electronic surface at a time while the electronic amplitudes are propagated and
+used to make stochastic hops between surfaces. Enable it with a `[surface_hopping]`
+section and a many-state electronic force provider:
+
+```toml
+[force_provider]
+type = "gaussian_td"        # Gaussian TD-DFT excited states
+route = "# B3LYP/6-31G(d)"
+n_states = 3                 # ground state + 2 excited states
+
+[dynamics]
+timestep_fs = 0.5
+steps = 2000
+
+[surface_hopping]
+enabled = true
+initial_state = 1            # start on the first excited state (0 = ground)
+propagator = "local_diabatization"   # or "nac_vector"
+decoherence = "sdm"          # "none", "sdm", or "odc"
+rescaling = "nac"            # "nac" or "isotropic"
+frustrated = "reject"        # "reject" or "reverse"
+electronic_substeps = 50
+seed = 12345
+```
+
+Options:
+
+- `propagator` — how the electronic amplitudes are advanced. `local_diabatization`
+  uses orthonormalized wavefunction time-overlaps and is numerically stable through
+  surface crossings (Newton-X default); `nac_vector` uses explicit nonadiabatic
+  coupling vectors projected on the velocities (the classic Tully 1990 prescription).
+- `decoherence` — coherence damping. `sdm` is the Granucci–Persico simplified decay
+  of mixing; `odc` is the overlap-gated variant; `none` is pure FSSH.
+- `rescaling` — after an accepted hop, velocities are rescaled to conserve total
+  energy either along the coupling vector (`nac`) or uniformly (`isotropic`).
+- `frustrated` — a hop with insufficient kinetic energy is either rejected
+  (`reject`) or has its velocity component reversed (`reverse`).
+
+Surface hopping writes a `SURFACE_HOPPING` log with the active state, per-state
+energies, and electronic populations each step (set `output.surface_hopping_log` to
+rename it). Like NVE, an accepted hop conserves the logged `total_eV` by rescaling
+velocities.
+
+To validate the implementation without a quantum-chemistry backend, the analytic
+Tully scattering models are available as a force provider:
+
+```toml
+[force_provider]
+type = "tully_model"
+model = "tully1"             # "tully1", "tully2", or "tully3"
+```
+
+Note: the Gaussian TD-DFT backend currently provides state energies and the
+active-state gradient. The amplitude propagators additionally require wavefunction
+time-overlaps or nonadiabatic coupling vectors, which Gaussian does not emit
+directly; supplying them needs an external overlap step. The analytic Tully models
+exercise the full surface-hopping machinery end to end.
 
 ## Classical Run
 

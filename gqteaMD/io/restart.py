@@ -18,6 +18,10 @@ def write_restart(path: str | Path, system: System, state: State) -> None:
     total_energy = state.total_energy
     if total_energy is None and state.energy is not None:
         total_energy = state.kinetic_energy(system.masses) + state.energy
+    if state.amplitudes is None:
+        amplitudes = np.zeros(0, dtype=complex)
+    else:
+        amplitudes = np.asarray(state.amplitudes, dtype=complex)
     with target.open("wb") as handle:
         np.savez(
             handle,
@@ -33,6 +37,9 @@ def write_restart(path: str | Path, system: System, state: State) -> None:
             total_energy=np.array(np.nan if total_energy is None else total_energy, dtype=float),
             step=np.array(state.step, dtype=int),
             time_fs=np.array(state.time_fs, dtype=float),
+            active_state=np.array(state.active_state, dtype=int),
+            amplitudes_real=amplitudes.real,
+            amplitudes_imag=amplitudes.imag,
         )
 
 
@@ -53,6 +60,13 @@ def read_restart(path: str | Path) -> tuple[System, State]:
         )
         energy_value = float(np.asarray(data["energy"], dtype=float))
         total_energy_value = float(np.asarray(data["total_energy"], dtype=float)) if "total_energy" in data else np.nan
+        active_state = int(np.asarray(data["active_state"], dtype=int)) if "active_state" in data else 0
+        amplitudes = None
+        if "amplitudes_real" in data:
+            real = np.asarray(data["amplitudes_real"], dtype=float)
+            imag = np.asarray(data["amplitudes_imag"], dtype=float)
+            if real.shape[0] > 0:
+                amplitudes = real + 1j * imag
         state = State(
             positions=np.asarray(data["positions"], dtype=float),
             velocities=np.asarray(data["velocities"], dtype=float),
@@ -62,6 +76,8 @@ def read_restart(path: str | Path) -> tuple[System, State]:
             total_energy=None if np.isnan(total_energy_value) else total_energy_value,
             step=int(np.asarray(data["step"], dtype=int)),
             time_fs=float(np.asarray(data["time_fs"], dtype=float)),
+            active_state=active_state,
+            amplitudes=amplitudes,
         )
 
     return system, state

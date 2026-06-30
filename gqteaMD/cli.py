@@ -22,6 +22,11 @@ from gqteaMD.forces.xtb import XTBCommandForceProvider, XTBForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 from gqteaMD.io.restart import read_restart
 from gqteaMD.io.xyz import read_geometry, read_xyz
+from gqteaMD.nonadiabatic.amplitudes import LocalDiabatizationPropagator, NACVectorPropagator
+from gqteaMD.nonadiabatic.decoherence import NoDecoherence, ODCDecoherence, SDMDecoherence
+from gqteaMD.nonadiabatic.gaussian_td import GaussianExcitedStateProvider
+from gqteaMD.nonadiabatic.hopping import SurfaceHopper
+from gqteaMD.nonadiabatic.models import TullyModelProvider
 from gqteaMD.simulation.engine import Simulation
 from gqteaMD.thermostats.bussi import BussiThermostat
 
@@ -168,14 +173,23 @@ def run_config_command(config_path: str | Path) -> int:
     integrator = VelocityVerletIntegrator(float(dynamics_config["timestep_fs"]))
     thermostat = _build_thermostat(dynamics_config)
     force_provider = _build_force_provider(config, base_dir, symbols)
+    surface_hopper = _build_surface_hopper(config)
+    if surface_hopper is not None and state.amplitudes is None:
+        initial_state_index = int(config.get("surface_hopping", {}).get("initial_state", 0))
+        state = state.with_updates(active_state=initial_state_index)
 
     trajectory = output_config.get("trajectory", "TRAJEC.xyz")
     log = output_config.get("log", _default_log_name_from_config(config))
     log_interval = int(output_config.get("log_interval", 1))
     wrap_trajectory = _config_bool(output_config.get("wrap_trajectory", False))
     restart_interval = restart_config.get("interval")
+    surface_hopping_log = None
+    if surface_hopper is not None:
+        surface_hopping_log = _resolve(base_dir, output_config.get("surface_hopping_log", "SURFACE_HOPPING"))
 
-    simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
+    simulation = Simulation(
+        system, state, integrator, force_provider, thermostat=thermostat, surface_hopper=surface_hopper
+    )
     simulation.run(
         int(dynamics_config["steps"]),
         trajectory_path=_resolve(base_dir, trajectory),
@@ -185,6 +199,7 @@ def run_config_command(config_path: str | Path) -> int:
         restart_path=restart_path,
         restart_interval=None if restart_interval is None else int(restart_interval),
         wrap_trajectory=wrap_trajectory,
+        surface_hopping_path=surface_hopping_log,
     )
     return 0
 
@@ -284,6 +299,46 @@ def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | N
     raise ValueError(f"Unknown thermostat: {name}")
 
 
+def _build_surface_hopper(config: dict) -> SurfaceHopper | None:
+    """Create a fewest-switches surface hopper from the TOML [surface_hopping] section."""
+    sh_config = config.get("surface_hopping")
+    if sh_config is None or not _config_bool(sh_config.get("enabled", True)):
+        return None
+
+    substeps = int(sh_config.get("electronic_substeps", 50))
+    propagator_name = str(sh_config.get("propagator", "local_diabatization")).strip().lower()
+    if propagator_name in {"local_diabatization", "local", "overlap"}:
+        propagator = LocalDiabatizationPropagator(substeps=substeps)
+    elif propagator_name in {"nac_vector", "nac"}:
+        propagator = NACVectorPropagator(substeps=substeps)
+    else:
+        raise ValueError(f"Unknown surface-hopping propagator: {propagator_name}")
+
+    decoherence = _build_decoherence(sh_config.get("decoherence", "none"))
+    rescaling = str(sh_config.get("rescaling", "nac")).strip().lower()
+    frustrated = str(sh_config.get("frustrated", "reject")).strip().lower()
+    seed = None if sh_config.get("seed") is None else int(sh_config["seed"])
+    return SurfaceHopper(
+        propagator=propagator,
+        decoherence=decoherence,
+        rescaling=rescaling,
+        frustrated=frustrated,
+        seed=seed,
+    )
+
+
+def _build_decoherence(name: object):
+    """Create a decoherence correction from a TOML name (none/sdm/odc)."""
+    decoherence_name = str(name).strip().lower()
+    if decoherence_name in {"", "none"}:
+        return NoDecoherence()
+    if decoherence_name == "sdm":
+        return SDMDecoherence()
+    if decoherence_name == "odc":
+        return ODCDecoherence()
+    raise ValueError(f"Unknown decoherence correction: {decoherence_name}")
+
+
 def _build_quick_force_provider(args: argparse.Namespace, base_dir: Path):
     """Create the force provider used by direct XYZ runs."""
     if args.force_provider == "harmonic":
@@ -337,12 +392,27 @@ def _build_force_provider(config: dict, base_dir: Path, symbols: list[str]):
     provider_type = provider_config["type"].lower()
     if provider_type == "harmonic":
         return HarmonicForceProvider(float(provider_config.get("k_ev_per_angstrom2", 1.0)))
+    if provider_type in {"tully_model", "tully"}:
+        return TullyModelProvider(model=str(provider_config.get("model", "tully1")))
     if provider_type == "classical":
         return _build_classical_force_provider(config, symbols)
     if provider_type == "uff":
         return _build_uff_force_provider(provider_config)
     if provider_type == "xtb":
         return _build_xtb_force_provider(provider_config, base_dir)
+    if provider_type in {"gaussian_td", "gaussian_excited"}:
+        nproc = provider_config.get("nproc", provider_config.get("nprocshared"))
+        return GaussianExcitedStateProvider(
+            route=provider_config["route"],
+            charge=int(provider_config.get("charge", 0)),
+            multiplicity=int(provider_config.get("multiplicity", 1)),
+            workdir=_resolve(base_dir, provider_config.get("workdir", "gaussian_steps")),
+            n_states=int(provider_config.get("n_states", 2)),
+            command=provider_config.get("command", "g16"),
+            nproc=None if nproc is None else int(nproc),
+            memory=provider_config.get("memory", provider_config.get("mem")),
+            chk=provider_config.get("chk", provider_config.get("checkpoint")),
+        )
     if provider_type == "gaussian":
         nproc = provider_config.get("nproc", provider_config.get("nprocshared"))
         return GaussianForceProvider(

@@ -48,6 +48,27 @@ def test_restart_round_trip_preserves_system_and_state(tmp_path):
     assert loaded_state.time_fs == pytest.approx(state.time_fs)
 
 
+def test_restart_round_trip_preserves_surface_hopping_state(tmp_path):
+    """Restart should preserve the active state and complex electronic amplitudes."""
+    system = System(["H"], np.array([1.0]), Cell(10.0, 10.0, 10.0))
+    amplitudes = np.array([0.6 + 0.0j, 0.0 + 0.8j])
+    state = State(
+        positions=np.array([[1.0, 2.0, 3.0]]),
+        velocities=np.array([[0.1, 0.2, 0.3]]),
+        forces=np.array([[-1.0, -2.0, -3.0]]),
+        energy=0.5,
+        active_state=1,
+        amplitudes=amplitudes,
+    )
+    restart_path = tmp_path / "RESTART"
+
+    write_restart(restart_path, system, state)
+    _loaded_system, loaded_state = read_restart(restart_path)
+
+    assert loaded_state.active_state == 1
+    assert loaded_state.amplitudes == pytest.approx(amplitudes)
+
+
 def test_simulation_writes_restart_at_interval(tmp_path):
     """The simulation should write restarts only at the requested interval."""
     system = System(["H"], np.array([1.0]), Cell(10.0, 10.0, 10.0))

@@ -25,6 +25,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
   - [`[output]`](#output)
   - [`[restart]`](#restart)
   - [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)
+  - [Surface Hopping (Nonadiabatic Dynamics)](#surface-hopping-nonadiabatic-dynamics)
 - [9. Harmonic Force Provider](#9-harmonic-force-provider)
 - [10. Classical Force Provider](#10-classical-force-provider)
 - [11. UFF Force Provider](#11-uff-force-provider)
@@ -802,6 +803,83 @@ Direct XYZ runs enable the same thermostat with command-line flags:
 ```powershell
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
+
+### Surface Hopping (Nonadiabatic Dynamics)
+
+gqteaMD can run excited-state (nonadiabatic) dynamics with Tully's fewest-switches
+surface hopping (FSSH), J. Chem. Phys. 93, 1061 (1990), following the method
+choices of the Newton-X platform. The nuclei propagate on a single active
+electronic surface while the electronic wavefunction amplitudes are propagated
+alongside and used to make stochastic hops between surfaces. Hops are accompanied
+by a velocity rescaling that conserves the total energy.
+
+Surface hopping needs a force provider that supplies *all* electronic states, not
+just one. Two are available: the Gaussian TD-DFT provider (`type = "gaussian_td"`)
+for real molecules, and the analytic Tully model provider (`type = "tully_model"`)
+for testing and teaching. Add a `[surface_hopping]` section to switch it on:
+
+```toml
+[force_provider]
+type = "gaussian_td"
+route = "# B3LYP/6-31G(d)"
+n_states = 3                 # ground state + 2 excited states
+
+[dynamics]
+timestep_fs = 0.5
+steps = 2000
+
+[surface_hopping]
+enabled = true
+initial_state = 1            # 0 = ground state, 1 = first excited state, ...
+propagator = "local_diabatization"   # or "nac_vector"
+decoherence = "sdm"          # "none", "sdm", or "odc"
+rescaling = "nac"            # "nac" or "isotropic"
+frustrated = "reject"        # "reject" or "reverse"
+electronic_substeps = 50     # electronic integration sub-steps per nuclear step
+seed = 12345                 # makes the stochastic hops reproducible
+```
+
+Keys:
+
+- `enabled`: set to `false` to keep the section but disable surface hopping.
+- `initial_state`: the surface the trajectory starts on (`0` is the ground state).
+- `propagator`: `"local_diabatization"` propagates the amplitudes from
+  orthonormalized wavefunction time-overlaps and stays stable through surface
+  crossings (the Newton-X default); `"nac_vector"` uses explicit nonadiabatic
+  coupling vectors projected onto the nuclear velocities (the original Tully form).
+- `decoherence`: coherence damping. `"sdm"` is the Granucci–Persico simplified
+  decay of mixing, `"odc"` is the overlap-gated variant, and `"none"` is pure FSSH.
+- `rescaling`: after an accepted hop, conserve the total energy by rescaling
+  velocities along the coupling vector (`"nac"`) or uniformly (`"isotropic"`).
+- `frustrated`: a hop that lacks the kinetic energy to climb to the new surface is
+  either rejected (`"reject"`) or has its velocity component reversed (`"reverse"`).
+- `electronic_substeps`: number of electronic sub-steps integrated per nuclear
+  step (more sub-steps integrate the fast electronic phase more accurately).
+- `seed`: seeds the random number generator used for the hopping decisions.
+
+A surface-hopping run writes a `SURFACE_HOPPING` log next to the other outputs with
+the step, time, active state, per-state energies, and electronic populations, plus
+a note whenever a hop or a frustrated hop occurs. Rename it with
+`surface_hopping_log` in the `[output]` section. As in NVE dynamics, an accepted
+hop conserves the logged `total_eV` because the velocities are rescaled.
+
+The analytic Tully models reproduce the standard one-dimensional scattering
+problems and need no quantum-chemistry program:
+
+```toml
+[force_provider]
+type = "tully_model"
+model = "tully1"             # "tully1" (single avoided crossing),
+                             # "tully2" (dual avoided crossing),
+                             # "tully3" (extended coupling with reflection)
+```
+
+Limitation: the Gaussian TD-DFT provider returns the state energies and the
+active-state gradient, but the amplitude propagators also need wavefunction
+time-overlaps or nonadiabatic coupling vectors, which Gaussian does not print
+directly. Driving a full Gaussian surface-hopping trajectory therefore requires an
+external wavefunction-overlap step that is not yet wired in. The analytic Tully
+models exercise the complete surface-hopping algorithm end to end.
 
 ## 9. Harmonic Force Provider
 
