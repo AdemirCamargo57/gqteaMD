@@ -3,13 +3,11 @@
 Elements 1-118. Values are the IUPAC 2016 standard atomic weights (abridged
 conventional values) as tabulated by ASE (``ase.data.atomic_masses_iupac2016``);
 for elements without a standard atomic weight, the mass of the longest-lived
-isotope. One deliberate exception: hydrogen keeps gqteaMD's historical value
-1.00784 (the lower bound of the IUPAC interval) instead of 1.008, so existing
-trajectories are unchanged.
+isotope.
 """
 
 ATOMIC_MASSES = {
-    "H": 1.00784,  # 1
+    "H": 1.008,  # 1
     "He": 4.002602,  # 2
     "Li": 6.94,  # 3
     "Be": 9.0121831,  # 4

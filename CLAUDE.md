@@ -88,8 +88,8 @@ then outputs/restarts are written.
 - Gaussian reuses the previous step's orbitals (`reuse_guess`, default on:
   `Guess=Read` + `%OldChk`), but only after a step of the *same run* succeeded,
   never from a stale checkpoint. A `Guess` keyword in the user's route wins.
-- `core/masses.py` covers Z = 1-118 (IUPAC 2016 via ASE, regenerated, not hand-typed);
-  hydrogen deliberately keeps the historical 1.00784.
+- `core/masses.py` covers Z = 1-118 (IUPAC 2016 via ASE, regenerated, not hand-typed),
+  hydrogen included (1.008, the conventional value; it was 1.00784 until 2026-11-30).
 - UFF torsion and inversion forces are finite-difference; bonds and angles are
   analytic.
 - NVE conserves the logged `total_eV`; NVT (Bussi) deliberately does **not** —
