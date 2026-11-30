@@ -56,6 +56,7 @@ class ClassicalForceProvider:
         """Compute classical bonded and nonbonded forces for a state."""
         if len(self.atom_types) != system.natoms:
             raise ValueError("Classical atom_types length must match the number of atoms")
+        system.cell.check_cutoff(self.cutoff_angstrom, "The classical cutoff_angstrom")
 
         forces = np.zeros_like(state.positions)
         bond_energy = self._compute_bonds(system, state, forces)

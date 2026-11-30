@@ -140,6 +140,33 @@ def test_build_gaussian_force_provider_uses_toml_nproc(tmp_path):
 
     assert isinstance(provider, GaussianForceProvider)
     assert provider.nproc == 4
+    assert provider.reuse_guess is True
+
+
+def test_build_gaussian_force_provider_reads_reuse_guess(tmp_path):
+    """`reuse_guess = false` in TOML turns the SCF-guess reuse off."""
+    provider = _build_force_provider(
+        {"force_provider": {"type": "gaussian", "route": "# HF/STO-3G", "reuse_guess": False}},
+        Path(tmp_path),
+        ["H"],
+    )
+
+    assert provider.reuse_guess is False
+
+
+@pytest.mark.parametrize(("extra", "expected"), [([], True), (["--no-reuse-guess"], False)])
+def test_quick_gaussian_run_reuses_guess_unless_disabled(tmp_path, monkeypatch, extra, expected):
+    """Direct XYZ Gaussian runs reuse the guess; --no-reuse-guess turns it off."""
+    captured = {}
+
+    def fake_run_xyz(args):
+        captured["provider"] = _build_quick_force_provider(args, Path(tmp_path))
+        return 0
+
+    monkeypatch.setattr("gqteaMD.cli.run_xyz_command", fake_run_xyz)
+    main(["run", "water.xyz", "--dt-fs", "0.5", "--steps", "1", "--gaussian-command", "g16", *extra])
+
+    assert captured["provider"].reuse_guess is expected
 
 
 def test_toml_does_not_write_unused_cartesian_files(tmp_path):

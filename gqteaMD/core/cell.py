@@ -51,6 +51,33 @@ class Cell:
 
         return wrapped, images
 
+    @property
+    def max_minimum_image_cutoff(self) -> float:
+        """Largest interaction range the minimum-image convention handles correctly.
+
+        Half the shortest periodic side; infinite when no axis is periodic.
+        """
+        periodic_lengths = [length for length, is_periodic in zip(self.lengths, self.periodic) if is_periodic]
+        return 0.5 * min(periodic_lengths) if periodic_lengths else float("inf")
+
+    def check_cutoff(self, cutoff_angstrom: float | None, description: str) -> None:
+        """Raise when a cutoff is too long for the minimum-image convention.
+
+        Beyond half the shortest periodic side, a particle's interactions with more than
+        one periodic image fall inside the cutoff, but the minimum-image convention counts
+        only the nearest one, so energies and forces would be silently wrong.
+        """
+        if cutoff_angstrom is None:
+            return
+        limit = self.max_minimum_image_cutoff
+        if cutoff_angstrom > limit:
+            raise ValueError(
+                f"{description} of {cutoff_angstrom:g} angstrom exceeds half the shortest periodic "
+                f"cell length ({limit:g} angstrom, cell {self.a:g} x {self.b:g} x {self.c:g}). The "
+                "minimum-image convention would miss interactions with other periodic images. "
+                "Use a larger cell or a shorter cutoff."
+            )
+
     def minimum_image_displacement(self, displacement: np.ndarray) -> np.ndarray:
         """Fold displacement vectors through the nearest periodic image."""
         result = np.array(displacement, dtype=float, copy=True)

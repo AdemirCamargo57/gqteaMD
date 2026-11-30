@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +18,7 @@ from gqteaMD.forces.base import ForceResult
 
 
 SCF_DONE_RE = re.compile(r"SCF Done:\s+E\([^)]+\)\s+=\s+([-+]?\d+\.\d+)")
+GUESS_KEYWORD_RE = re.compile(r"\bguess\b", re.IGNORECASE)
 
 
 @dataclass
@@ -32,6 +33,10 @@ class GaussianForceProvider:
     nproc: int | None = None
     memory: str | None = None
     chk: str | None = None
+    # Start each SCF from the previous step's converged orbitals (Guess=Read), which cuts
+    # SCF cycles in MD, where the geometry changes little between steps.
+    reuse_guess: bool = True
+    _previous_chk: Path | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Create the work directory and validate Gaussian options."""
@@ -54,7 +59,27 @@ class GaussianForceProvider:
         if completed.returncode != 0:
             raise RuntimeError(f"Gaussian command failed with exit code {completed.returncode}: {output_path}")
 
-        return parse_gaussian_output(output_path)
+        result = parse_gaussian_output(output_path)
+        # Only a checkpoint this run has just written successfully seeds the next guess, so a
+        # first step (or a restart) never reads a stale checkpoint left in the work directory.
+        checkpoint = self._checkpoint_path(state)
+        self._previous_chk = checkpoint if self.reuse_guess and checkpoint.exists() else None
+        return result
+
+    def _checkpoint_path(self, state: State) -> Path:
+        """Return this step's checkpoint: the configured `chk`, or one file per step."""
+        if self.chk is not None:
+            return _resolve_link0_path(self.workdir, self.chk)
+        return self.workdir / f"step_{state.step:06d}.chk"
+
+    def _guess_lines(self, checkpoint: Path, route: str) -> tuple[list[str], str]:
+        """Return the extra Link 0 lines and the route that read the previous orbitals."""
+        if not self.reuse_guess or self._previous_chk is None or GUESS_KEYWORD_RE.search(route):
+            return [], route
+        link0 = []
+        if self._previous_chk.resolve() != checkpoint.resolve():
+            link0.append(f"%OldChk={_gaussian_link0_path(self._previous_chk)}")
+        return link0, route.rstrip() + " Guess=Read"
 
     def _run_gaussian(self, command: str, input_path: Path, output_path: Path) -> subprocess.CompletedProcess[str]:
         """Run Gaussian with an isolated scratch directory for this step."""
@@ -106,9 +131,9 @@ class GaussianForceProvider:
         if "nosymm" not in route.lower() and "symmetry=none" not in route.lower():
             route = route.rstrip() + " NoSymm"
 
-        chk_path = _resolve_link0_path(self.workdir, self.chk) if self.chk is not None else self.workdir / f"step_{state.step:06d}.chk"
-        checkpoint_path = _gaussian_link0_path(chk_path)
-        lines = [f"%chk={checkpoint_path}"]
+        chk_path = self._checkpoint_path(state)
+        guess_link0, route = self._guess_lines(chk_path, route)
+        lines = [f"%chk={_gaussian_link0_path(chk_path)}", *guess_link0]
         if self.memory is not None:
             lines.append(f"%Mem={self.memory}")
         if self.nproc is not None:

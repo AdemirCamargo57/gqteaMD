@@ -30,7 +30,7 @@ passes on Windows. From the Windows side, wrap commands like:
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 100 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 119 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -80,8 +80,16 @@ then outputs/restarts are written.
 
 ## Gotchas
 
-- Minimum-image convention silently breaks if a cutoff (or cutoff + neighbor
-  skin) exceeds half the smallest box length (L/2). There is no guard yet.
+- Minimum-image convention breaks if a nonbonded cutoff exceeds half the
+  shortest periodic box length (L/2); `Cell.check_cutoff` makes the classical and
+  UFF providers refuse that. The UFF neighbor-list skin does **not** count: the
+  list stores pairs and forces recompute the minimum-image distance (a test
+  checks list vs all-pairs with cutoff = L/2 and a large skin).
+- Gaussian reuses the previous step's orbitals (`reuse_guess`, default on:
+  `Guess=Read` + `%OldChk`), but only after a step of the *same run* succeeded,
+  never from a stale checkpoint. A `Guess` keyword in the user's route wins.
+- `core/masses.py` covers Z = 1-118 (IUPAC 2016 via ASE, regenerated, not hand-typed);
+  hydrogen deliberately keeps the historical 1.00784.
 - UFF torsion and inversion forces are finite-difference; bonds and angles are
   analytic.
 - NVE conserves the logged `total_eV`; NVT (Bussi) deliberately does **not** —

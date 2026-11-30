@@ -86,6 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--memory", help="Gaussian memory Link 0 value, for example 4GB or 4000MB")
     run_parser.add_argument("--chk", help="Gaussian checkpoint file. Defaults to a per-step file when not provided")
     run_parser.add_argument("--workdir", default="gaussian_steps", help="Folder for Gaussian input/output files")
+    run_parser.add_argument(
+        "--no-reuse-guess",
+        dest="reuse_guess",
+        action="store_false",
+        help="Start every Gaussian SCF from scratch instead of from the previous step's orbitals",
+    )
     run_parser.add_argument("--xtb-command", help="xTB executable for direct XYZ xTB runs")
     run_parser.add_argument("--xtb-method", default="GFN2-xTB", help="xTB method for direct XYZ xTB runs")
     run_parser.add_argument("--trajectory", default="TRAJEC.xyz", help="Output XYZ trajectory path")
@@ -331,6 +337,7 @@ def _build_quick_force_provider(args: argparse.Namespace, base_dir: Path):
         command=command,
         memory=args.memory,
         chk=args.chk,
+        reuse_guess=getattr(args, "reuse_guess", True),
     )
 
 
@@ -374,6 +381,7 @@ def _build_force_provider(config: dict, base_dir: Path, symbols: list[str]):
             nproc=None if nproc is None else int(nproc),
             memory=provider_config.get("memory", provider_config.get("mem")),
             chk=provider_config.get("chk", provider_config.get("checkpoint")),
+            reuse_guess=_config_bool(provider_config.get("reuse_guess", True)),
         )
     raise ValueError(f"Unknown force provider type: {provider_type}")
 

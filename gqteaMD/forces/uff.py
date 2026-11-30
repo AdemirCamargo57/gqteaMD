@@ -119,6 +119,7 @@ class UFFForceProvider:
 
     def compute(self, system: System, state: State) -> ForceResult:
         """Compute UFF bond, angle, and Lennard-Jones forces."""
+        self._check_cutoff_against_cell(system)
         if self._topology is None:
             self._topology = build_uff_topology(
                 system,
@@ -438,6 +439,17 @@ class UFFForceProvider:
         if pair in self._topology.one_four_pairs:
             return one_four_scale
         return 1.0
+
+    def _check_cutoff_against_cell(self, system: System) -> None:
+        """Refuse a nonbonded cutoff beyond the minimum-image limit.
+
+        The skin does not enter: the neighbor list stores atom pairs, and every force
+        evaluation recomputes the minimum-image distance from the current positions. The
+        minimum-image distance is a metric on the periodic cell, so a pair left out of the
+        list (farther than cutoff + skin at build time, each atom moving at most skin/2
+        before a rebuild) is still beyond the cutoff.
+        """
+        system.cell.check_cutoff(self.cutoff_angstrom, "The UFF cutoff_angstrom")
 
     def _nonbonded_pairs(self, system: System, state: State):
         """Return nonbonded candidate pairs, using a cached neighbor list when possible."""

@@ -773,7 +773,10 @@ Fields:
 - `lennard_jones`: Lennard-Jones parameters by atom type.
 - `epsilon_ev`: Lennard-Jones well depth in eV.
 - `sigma_angstrom`: Lennard-Jones sigma in angstrom.
-- `cutoff_angstrom`: optional nonbonded cutoff in angstrom.
+- `cutoff_angstrom`: optional nonbonded cutoff in angstrom. It may be at most
+  half the shortest periodic cell length (the minimum-image limit); a longer
+  cutoff stops the run with an error, because interactions with further
+  periodic images would be missed silently.
 - `exclude_bonded`: when `true`, directly bonded atom pairs are skipped in the
   Lennard-Jones calculation.
 
@@ -870,7 +873,9 @@ Fields:
 - `type`: must be `"uff"`.
 - `bond_detection_scale`: multiplier applied to covalent radii when detecting
   bonds from the initial XYZ geometry. The default is `1.2`.
-- `cutoff_angstrom`: optional nonbonded cutoff in angstrom.
+- `cutoff_angstrom`: optional nonbonded cutoff in angstrom, at most half the
+  shortest periodic cell length (a longer one stops the run with an error).
+  The neighbor-list skin does not count toward this limit.
 - `atom_types`: optional explicit UFF atom type list. If omitted, gqteaMD
   assigns simple atom types automatically.
 - `charges`: optional per-atom charge list in elementary charge units. The
@@ -1099,6 +1104,11 @@ Fields:
 - `nproc`: optional number of shared-memory processes for Gaussian. When set,
   gqteaMD writes `%nprocshared=<nproc>` into each Gaussian input file.
 - `workdir`: folder where Gaussian input/output files are written.
+- `chk`: optional checkpoint file name. When omitted, each step writes its own
+  checkpoint, `step_NNNNNN.chk`, in `workdir`.
+- `reuse_guess`: when `true` (the default), every step after the first starts
+  its SCF from the previous step's converged orbitals instead of from scratch
+  (see below). Set `false` to start every SCF fresh.
 
 The command is usually:
 
@@ -1111,6 +1121,22 @@ It must work in the shell that runs gqteaMD (see
 `"/usr/local/g16/g16"` also works. gqteaMD runs `g16 step_NNNNNN.gjf` in
 `workdir`, with a private scratch folder (`GAUSS_SCRDIR`) per step that is
 removed afterwards.
+
+**SCF guess reuse.** In MD the geometry changes little between steps, so the
+previous step's orbitals are an excellent starting guess. With
+`reuse_guess = true`, gqteaMD adds `Guess=Read` to the route from the second
+step on, and `%OldChk=<previous step's checkpoint>` when each step has its own
+checkpoint. The first step of every run, including a run resumed from a
+restart, starts fresh, so a checkpoint left over from an earlier run is never
+read. A `Guess` keyword already in your route (for example `Guess=Mix` for a
+broken-symmetry state) is left alone and nothing is added. The converged
+energies and forces are the same either way (within the SCF convergence
+threshold); only the number of SCF cycles changes. For water and benzene with
+B3LYP and `SCF=Tight`, it saved 20-30 % of the SCF cycles; the saving in
+wall time grows with the share of the step spent in the SCF, so it is largest
+for big molecules and basis sets. `%OldChk` needs Gaussian 09 or newer; with
+Gaussian 03, set `reuse_guess = false`. For direct XYZ runs, the matching flag
+is `--no-reuse-guess`.
 
 gqteaMD automatically ensures that the Gaussian route includes:
 
@@ -1397,11 +1423,11 @@ directly. Check that the environment is active (`which xtb`,
 
 ### `No built-in atomic mass for element`
 
-The internal mass table does not yet include every element. Add the missing element to:
-
-```text
-gqteaMD/core/masses.py
-```
+The built-in table covers elements 1-118 (IUPAC 2016 standard atomic weights;
+for elements without one, the mass of the longest-lived isotope), so this error
+means the XYZ file has a symbol that is not an element symbol as written, for
+example `CL` or `cl` instead of `Cl`, or a label such as `C1`. Element symbols
+are case-sensitive: first letter upper case, second letter lower case.
 
 ### Energy jumps in Gaussian MD
 

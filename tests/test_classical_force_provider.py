@@ -77,3 +77,14 @@ def test_bonded_pairs_are_excluded_from_lennard_jones_by_default():
     result = provider.compute(system, _state([[0.0, 0.0, 0.0], [1.5, 0.0, 0.0]]))
 
     assert result.metadata["lennard_jones_energy"] == pytest.approx(0.0)
+
+
+def test_cutoff_beyond_half_the_box_is_refused():
+    """A Lennard-Jones cutoff longer than L/2 would silently miss periodic images."""
+    system = System(["Ar", "Ar"], np.array([39.948, 39.948]), Cell(20.0, 20.0, 20.0))
+    state = _state([[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]])
+    lj = {"Ar": LennardJonesType(epsilon_ev=0.0104, sigma_angstrom=3.4)}
+
+    ClassicalForceProvider(["Ar", "Ar"], [], lj, cutoff_angstrom=10.0).compute(system, state)
+    with pytest.raises(ValueError, match="classical cutoff_angstrom of 12 angstrom exceeds half"):
+        ClassicalForceProvider(["Ar", "Ar"], [], lj, cutoff_angstrom=12.0).compute(system, state)

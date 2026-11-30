@@ -311,3 +311,9 @@ gqteaMD run gaussian.toml
 `nproc` is optional. When set, gqteaMD writes `%nprocshared=<nproc>` into each
 Gaussian input file. Gaussian forces are converted from Hartree/Bohr to
 eV/angstrom before integration.
+
+From the second step on, each SCF starts from the previous step's converged
+orbitals (`Guess=Read` with `%OldChk`), which saves SCF cycles without changing
+the converged energies and forces. Set `reuse_guess = false` in
+`[force_provider]` (or pass `--no-reuse-guess`) to start every SCF from
+scratch, for example with Gaussian 03, which has no `%OldChk`.

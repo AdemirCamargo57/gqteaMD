@@ -430,3 +430,40 @@ def test_uff_rejects_unsupported_elements():
     """Unsupported elements should fail during UFF atom typing."""
     with pytest.raises(ValueError, match="atom typing is not implemented"):
         assign_uff_atom_types(["He"], [])
+
+
+def test_cutoff_beyond_half_the_box_is_refused():
+    """A UFF nonbonded cutoff longer than L/2 is refused, with or without the neighbor list."""
+    system = System(["Cl", "Cl"], np.array([35.45, 35.45]), Cell(20.0, 20.0, 20.0))
+    state = _state([[0.0, 0.0, 0.0], [5.0, 0.0, 0.0]])
+    for use_neighbor_list in (True, False):
+        provider = UFFForceProvider(cutoff_angstrom=10.5, use_neighbor_list=use_neighbor_list)
+        with pytest.raises(ValueError, match="UFF cutoff_angstrom of 10.5 angstrom exceeds half"):
+            provider.compute(system, state)
+
+
+def test_neighbor_list_skin_may_extend_past_half_the_box():
+    """With cutoff = L/2 and a large skin, the neighbor list still matches the all-pairs sum.
+
+    The skin does not need to fit inside L/2: forces use the minimum-image distance of the
+    current positions. Atoms cross the cell faces along this short trajectory.
+    """
+    box = 12.0
+    grid = np.array([[x, y, z] for x in (1.0, 7.0) for y in (1.0, 7.0) for z in (1.0, 7.0)])
+    jitter = np.random.default_rng(7).uniform(-0.5, 0.5, grid.shape)
+    velocity = np.random.default_rng(8).uniform(-0.4, 0.4, grid.shape)
+    system = System(["Cl"] * 8, np.full(8, 35.45), Cell(box, box, box))
+    listed = UFFForceProvider(cutoff_angstrom=box / 2, neighbor_skin_angstrom=3.0, use_neighbor_list=True)
+    all_pairs = UFFForceProvider(cutoff_angstrom=box / 2, use_neighbor_list=False)
+
+    positions = grid + jitter
+    for _ in range(30):
+        positions = positions + velocity
+        wrapped, images = system.cell.wrap(positions)
+        state = State(positions=wrapped, velocities=np.zeros_like(wrapped), forces=np.zeros_like(wrapped),
+                      image_flags=images)
+        from_list = listed.compute(system, state)
+        from_all = all_pairs.compute(system, state)
+        assert from_list.energy == pytest.approx(from_all.energy, abs=1.0e-12)
+        np.testing.assert_allclose(from_list.forces, from_all.forces, atol=1.0e-12)
+    assert listed.compute(system, state).metadata["neighbor_list_rebuilds"] > 1
