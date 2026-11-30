@@ -1,6 +1,7 @@
 """Tests for the optional xTB force provider."""
 
 import os
+import shutil
 import subprocess
 
 import numpy as np
@@ -17,10 +18,10 @@ class FakeAtoms:
 
     instances = []
 
-    def __init__(self, symbols, positions, cell, pbc):
+    def __init__(self, symbols, positions, cell=None, pbc=False):
         self.symbols = symbols
         self.positions = np.asarray(positions, dtype=float)
-        self.cell = np.asarray(cell, dtype=float)
+        self.cell = cell
         self.pbc = pbc
         self.calc = None
         self.initial_charges = None
@@ -92,8 +93,9 @@ def test_xtb_provider_returns_energy_and_forces(monkeypatch):
     assert os.environ["MKL_NUM_THREADS"] == "6"
     atoms = FakeAtoms.instances[0]
     np.testing.assert_allclose(atoms.positions, [[0.5, 0.0, 0.0], [-0.2, 0.0, 0.0]])
-    np.testing.assert_allclose(atoms.cell, np.diag([10.0, 11.0, 12.0]))
-    assert atoms.pbc == (True, True, True)
+    # an isolated molecule: no cell and no periodic boundaries reach xTB
+    assert atoms.cell is None
+    assert atoms.pbc is False
     np.testing.assert_allclose(atoms.initial_charges, [1.0, 0.0])
     np.testing.assert_allclose(atoms.initial_magnetic_moments, [2.0, 0.0])
     assert FakeXTB.instances[0].kwargs == {
@@ -172,7 +174,7 @@ def test_parse_xtb_engrad_converts_gradient_to_forces(tmp_path):
 
 def test_xtb_command_provider_runs_executable_and_parses_engrad(tmp_path, monkeypatch):
     """Command provider should run xTB gradient mode and parse the generated engrad file."""
-    command = tmp_path / "xtb.exe"
+    command = tmp_path / "xtb"
     command.write_text("", encoding="utf-8")
     captured = {}
 
@@ -239,3 +241,51 @@ def test_xtb_command_provider_runs_executable_and_parses_engrad(tmp_path, monkey
         "0.0000000000",
         "0.0000000000",
     ]
+
+
+# --- Real xTB (part of the conda environment; skipped where it is missing) ---------------
+
+def _water_system_and_state() -> tuple[System, State]:
+    """A slightly distorted water molecule, so the forces are not zero."""
+    system = System(["O", "H", "H"], np.array([15.999, 1.008, 1.008]), Cell(20.0, 20.0, 20.0))
+    positions = np.array([[0.0, 0.0, 0.0], [0.99, 0.0, 0.0], [-0.26, 0.95, 0.0]])
+    state = State(positions=positions, velocities=np.zeros((3, 3)), forces=np.zeros((3, 3)))
+    return system, state
+
+
+def _assert_forces_match_finite_difference(provider, step: float = 1.0e-3) -> None:
+    """Forces are minus the central finite-difference gradient of the energy."""
+    system, state = _water_system_and_state()
+    forces = provider.compute(system, state).forces
+    for atom, axis in [(0, 0), (1, 0), (2, 1)]:
+        energies = []
+        for sign in (1.0, -1.0):
+            displaced = state.positions.copy()
+            displaced[atom, axis] += sign * step
+            energies.append(provider.compute(system, state.with_updates(positions=displaced)).energy)
+        numerical_force = -(energies[0] - energies[1]) / (2.0 * step)
+        assert forces[atom, axis] == pytest.approx(numerical_force, rel=2.0e-3, abs=2.0e-3)
+
+
+def test_real_xtb_executable_forces_match_finite_difference(tmp_path):
+    """The xtb executable path gives forces consistent with its own energies."""
+    if shutil.which("xtb") is None:
+        pytest.skip("the xtb executable is not on PATH (it is part of the conda environment)")
+    provider = XTBCommandForceProvider(command="xtb", omp_num_threads=1, workdir=tmp_path / "xtb_steps")
+    _assert_forces_match_finite_difference(provider)
+
+
+def test_real_xtb_python_matches_executable(tmp_path):
+    """xtb-python through ASE and the xtb executable agree on GFN2-xTB energy and forces."""
+    pytest.importorskip("ase")
+    pytest.importorskip("xtb.ase.calculator")
+    if shutil.which("xtb") is None:
+        pytest.skip("the xtb executable is not on PATH (it is part of the conda environment)")
+    system, state = _water_system_and_state()
+    from_python = XTBForceProvider(omp_num_threads=1).compute(system, state)
+    from_command = XTBCommandForceProvider(
+        command="xtb", omp_num_threads=1, workdir=tmp_path / "xtb_steps"
+    ).compute(system, state)
+
+    assert from_python.energy == pytest.approx(from_command.energy, abs=1.0e-5)
+    np.testing.assert_allclose(from_python.forces, from_command.forces, atol=1.0e-4)

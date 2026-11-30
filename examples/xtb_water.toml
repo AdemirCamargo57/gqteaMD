@@ -12,8 +12,9 @@ steps = 10
 
 [force_provider]
 type = "xtb"
-# Optional: set this to the full xtb executable path on Windows.
-# command = "C:/xTB/xtb-6.7.1/bin/xtb.exe"
+# Without `command`, xTB runs through xtb-python. To run the xtb executable instead,
+# set `command`: "xtb" uses the one in the conda environment, or give a full path.
+# command = "xtb"
 method = "GFN2-xTB"
 charge = 0
 multiplicity = 1

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 from importlib.metadata import PackageNotFoundError, version as _package_version
 from pathlib import Path
 
@@ -27,6 +28,19 @@ from gqteaMD.thermostats.bussi import BussiThermostat
 
 
 DEFAULT_GAUSSIAN_ROUTE = "# B3LYP/6-31G(d) SCF=Tight"
+GAUSSIAN_EXECUTABLES = ("g16", "g09", "g03")
+LINUX_ONLY_MESSAGE = (
+    "gqteaMD runs only on Linux (Oracle Linux, other Linux distributions, or Linux under WSL2); "
+    "this system reports platform {platform!r}. On Windows, run gqteaMD inside WSL."
+)
+
+
+def _require_linux(platform: str | None = None) -> None:
+    """Exit with a clear message unless gqteaMD is running on Linux."""
+    platform = sys.platform if platform is None else platform
+    if not platform.startswith("linux"):
+        sys.stderr.write(f"gqteaMD: error: {LINUX_ONLY_MESSAGE.format(platform=platform)}\n")
+        raise SystemExit(1)
 
 
 def _gqteamd_version() -> str:
@@ -39,6 +53,7 @@ def _gqteamd_version() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Parse command-line arguments and dispatch the requested subcommand."""
+    _require_linux()
     parser = argparse.ArgumentParser(prog="gqteaMD")
     parser.add_argument(
         "--version",
@@ -60,7 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         default="gaussian",
         help="Force provider for XYZ runs",
     )
-    run_parser.add_argument("--gaussian-home", help=r"Gaussian installation folder, for example C:\G09")
+    run_parser.add_argument(
+        "--gaussian-home",
+        help="Gaussian installation folder that holds g16, g09 or g03, for example /usr/local/g16",
+    )
     run_parser.add_argument("--gaussian-command", help="Gaussian executable or full path. Overrides --gaussian-home")
     run_parser.add_argument("--route", default=DEFAULT_GAUSSIAN_ROUTE, help="Gaussian route section")
     run_parser.add_argument("--charge", type=int, default=0, help="Molecular charge for Gaussian and xTB runs")
@@ -323,12 +341,14 @@ def _gaussian_command_from_home(gaussian_home: str | None) -> str | None:
     home = Path(gaussian_home)
     if not home.exists():
         raise FileNotFoundError(f"Gaussian folder not found: {home}")
-    candidates = ("g09.exe", "g09", "g16.exe", "g16", "g03.exe", "g03")
-    for name in candidates:
+    for name in GAUSSIAN_EXECUTABLES:
         candidate = home / name
-        if candidate.exists():
+        if candidate.is_file():
             return str(candidate)
-    return str(home / "g09.exe")
+    raise FileNotFoundError(
+        f"No Gaussian executable ({', '.join(GAUSSIAN_EXECUTABLES)}) found in {home}. "
+        "Pass the folder that contains it, for example /usr/local/g16, or use --gaussian-command."
+    )
 
 
 def _build_force_provider(config: dict, base_dir: Path, symbols: list[str]):

@@ -7,7 +7,14 @@ name = "gqteaMD"
 version = "0.8.0"
 description = "A modular velocity-Verlet molecular dynamics driver for quantum-chemistry force providers."
 readme = "README.md"
-requires-python = ">=3.11"
+# Linux only (Oracle Linux, other distributions, or WSL2); the CLI refuses other platforms.
+# The environment is managed with conda (conda-forge): see environment.yml and docs/development.md.
+requires-python = ">=3.12"
+classifiers = [
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
 dependencies = [
     "numpy>=1.26",
     "cclib>=1.8.1",
@@ -17,10 +24,8 @@ dependencies = [
 dev = [
     "pytest>=8",
 ]
-xtb = [
-    "ase>=3.22",
-    "xtb>=22.1; python_version < '3.12' and platform_system == 'Linux'",
-]
+# xTB: install the conda-forge packages `xtb`, `xtb-python` and `ase` (all in environment.yml);
+# the compiled xtb-python package has no usable pip wheel.
 
 [project.scripts]
 gqteaMD = "gqteaMD.cli:main"

@@ -14,19 +14,29 @@ thermostat for NVT; the default is NVE. Scope is ground-state classical and quan
 MD only: excited-state / surface-hopping dynamics live in the separate
 `gqteashmd` program and must not be added here.
 
-Python ≥3.11. Runtime deps: `numpy`, `cclib`. Optional `xtb` extra: `ase`, `xtb`.
+**Linux only** (Oracle Linux 9 workstation/cluster, or WSL2): `cli.main()` exits
+on any other platform. The environment is conda (conda-forge) — `environment.yml`
+(dev, loose) and `environment.lock.txt` (exact linux-64, tested in CI). Python
+3.12; numpy, cclib, ase, the `xtb` executable and xtb-python all come from conda.
+Gaussian 16 is external (in WSL: `/usr/local/g16`, sourced from `~/.bashrc`).
+Developer details: [docs/development.md](docs/development.md).
 
 ## Commands
 
-Run everything from `c:\gqteaMD\venv\src`.
+The source is `C:\gqteaMD\venv\src` = `/mnt/c/gqteaMD/venv/src` in WSL. **Run
+Python, tests and gqteaMD inside WSL**, in the `gqteamd-dev` conda env — the old
+Windows venv (`C:\gqteaMD\venv\Scripts`) is obsolete and the suite no longer
+passes on Windows. From the Windows side, wrap commands like:
+`wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
-- Install (editable, with dev tools): `python -m pip install -e .[dev]`
-- Optional xTB extra: `python -m pip install -e .[xtb]`
-- Tests: `python -m pytest` (currently 92 passing)
+- Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
+- Tests: `python -m pytest -p no:cacheprovider` (currently 100 passing; `-rs` shows
+  skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
-- Reinstall after `pyproject.toml` or entry-point changes (Windows venv):
-  `C:\gqteaMD\venv\Scripts\python.exe -m pip install -e .`
+- Reinstall after `pyproject.toml` version/entry-point changes: `pip install -e . --no-deps`
+- After changing `environment.yml`: update the env, re-run tests, then re-export
+  `conda list -n gqteamd-dev --explicit --md5 > environment.lock.txt` in the same branch.
 
 ## Architecture
 
@@ -78,12 +88,18 @@ then outputs/restarts are written.
   the thermostat exchanges energy with a heat bath.
 - `[dynamics] temperature_K` and the thermostat are ignored when explicit
   velocities are supplied or when resuming from a restart file.
+- xTB (both paths) and Gaussian see an **isolated molecule** with unwrapped
+  coordinates; the MD box is never passed as a periodic cell (xtb-python cannot
+  do periodic GFN2-xTB or GFN-FF).
+- `.gitattributes` forces LF for all text files; keep it that way (the files are
+  edited from Windows and run in Linux).
 
 ## Related project
 
 `gqteaMDinputBuilder.py` (a Toga GUI) at `C:\AJCamargo\gqteaWinToga\venv\src`
 generates gqteaMD TOML input files in a **separate** repo. When the gqteaMD TOML
 schema changes (e.g. new `[dynamics]` keys), keep that file's `generate_toml`,
-its force-provider widgets, and `MANUAL_SUMMARY` in sync. `toga` is not installed
-in the gqteaMD environment, so validate that file with `python -m py_compile`
-rather than running it.
+its force-provider widgets, and `MANUAL_SUMMARY` in sync. That GUI runs on
+Windows but writes TOML for Linux (Linux command names such as `g16`, `xtb`).
+`toga` is not installed in the gqteaMD environment, so validate that file with
+`python -m py_compile` rather than running it.

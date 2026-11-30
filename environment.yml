@@ -1,0 +1,19 @@
+name: gqteamd-dev
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  # build backend of pyproject.toml; `pip install -e . --no-deps` uses it
+  - setuptools>=68
+  - wheel
+  # runtime
+  - numpy>=1.26
+  - cclib>=1.8.1
+  # xTB force provider: the xtb executable (XTBCommandForceProvider) and
+  # xtb-python with ASE (XTBForceProvider)
+  - xtb
+  - xtb-python
+  - ase
+  # tests
+  - pytest>=8

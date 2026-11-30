@@ -15,6 +15,7 @@ from gqteaMD.cli import (
     _gaussian_command_from_home,
     _gqteamd_version,
     _read_output_restart,
+    _require_linux,
     _restart_bool,
     main,
     run_config_command,
@@ -42,6 +43,32 @@ def test_version_flag_prints_metadata_version(capsys):
     assert _gqteamd_version() in output
 
 
+@pytest.mark.parametrize("platform", ["win32", "cygwin", "darwin"])
+def test_non_linux_platform_is_refused(platform, capsys):
+    """gqteaMD is Linux-only and should exit with a clear message elsewhere."""
+    with pytest.raises(SystemExit) as exc_info:
+        _require_linux(platform)
+
+    assert exc_info.value.code == 1
+    error = capsys.readouterr().err
+    assert "runs only on Linux" in error
+    assert repr(platform) in error
+
+
+def test_linux_platform_is_accepted():
+    """Linux platforms should pass the startup check."""
+    _require_linux("linux")
+
+
+def test_main_refuses_before_parsing_arguments(monkeypatch):
+    """The platform check runs first, so even --version is refused off Linux."""
+    monkeypatch.setattr("sys.platform", "win32")
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--version"])
+
+    assert exc_info.value.code == 1
+
+
 def test_steps_from_total_time_and_timestep():
     """Total time and timestep should resolve to an integer step count."""
     assert _steps_from_args(None, 10.0, 0.5) == 20
@@ -52,17 +79,26 @@ def test_steps_override_total_time():
     assert _steps_from_args(7, 10.0, 0.5) == 7
 
 
-def test_gaussian_home_prefers_g09(tmp_path):
-    """Gaussian home lookup should prefer an existing g09 executable."""
-    exe = tmp_path / "g09.exe"
+def test_gaussian_home_finds_g09(tmp_path):
+    """Gaussian home lookup should find a g09 executable in the folder."""
+    exe = tmp_path / "g09"
     exe.write_text("", encoding="utf-8")
 
     assert _gaussian_command_from_home(str(tmp_path)) == str(exe)
 
 
-def test_gaussian_home_falls_back_to_g09_exe_name(tmp_path):
-    """Missing executables should fall back to the expected g09 path."""
-    assert _gaussian_command_from_home(str(tmp_path)) == str(tmp_path / "g09.exe")
+def test_gaussian_home_prefers_g16_over_g09(tmp_path):
+    """When several Gaussian versions share a folder, the newest is used."""
+    for name in ("g09", "g16"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+
+    assert _gaussian_command_from_home(str(tmp_path)) == str(tmp_path / "g16")
+
+
+def test_gaussian_home_without_executable_is_clear(tmp_path):
+    """A Gaussian home without g16/g09/g03 should raise instead of guessing a path."""
+    with pytest.raises(FileNotFoundError, match="No Gaussian executable"):
+        _gaussian_command_from_home(str(tmp_path))
 
 
 def test_gaussian_home_missing_folder_is_clear(tmp_path):
@@ -338,7 +374,7 @@ def test_build_force_provider_accepts_xtb_command_toml(tmp_path):
         {
             "force_provider": {
                 "type": "xtb",
-                "command": "C:/xTB/xtb-6.7.1/bin/xtb.exe",
+                "command": "/opt/xtb-6.7.1/bin/xtb",
                 "method": "GFN2-xTB",
                 "omp_num_threads": 4,
                 "workdir": "xtb_steps",
@@ -349,7 +385,7 @@ def test_build_force_provider_accepts_xtb_command_toml(tmp_path):
     )
 
     assert isinstance(provider, XTBCommandForceProvider)
-    assert provider.command == "C:/xTB/xtb-6.7.1/bin/xtb.exe"
+    assert provider.command == "/opt/xtb-6.7.1/bin/xtb"
     assert provider.omp_num_threads == 4
     assert provider.workdir == Path(tmp_path) / "xtb_steps"
 

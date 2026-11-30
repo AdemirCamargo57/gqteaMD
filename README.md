@@ -10,38 +10,50 @@ The initial implementation supports:
 - Swappable force providers.
 - A simple classical force provider with harmonic bonds and Lennard-Jones nonbonded interactions.
 - A first UFF provider with automatic bond detection, atom typing, harmonic bonds, harmonic angles, and Lennard-Jones interactions.
-- An optional xTB provider through the xtb-python ASE calculator.
+- An xTB provider through the xtb executable or the xtb-python ASE calculator.
 - A Gaussian single-point force provider.
 - A deterministic harmonic force provider for tests and dry runs.
 
+## Platform
+
+gqteaMD runs **only on Linux**: Oracle Linux 9 (a workstation or a cluster),
+other x86-64 Linux distributions, or Linux under WSL2 on Windows. On any other
+system `gqteaMD` stops at once with an error. The environment is managed with
+conda from the conda-forge channel.
+
 ## Install
 
-From this folder:
+You need conda; [Miniforge](https://github.com/conda-forge/miniforge) is
+recommended (micromamba works the same way). In a Linux shell (on Windows: in
+WSL):
 
-```powershell
-python -m pip install -e .[dev]
-```
-
-To use the optional xTB provider, install the extra dependencies:
-
-```powershell
-python -m pip install -e .[xtb]
-```
-
-On platforms where the `xtb` Python wheels are unavailable, install
-`xtb-python` separately, for example with conda-forge.
-
-Check the installed version at any time:
-
-```powershell
+```bash
+git clone https://github.com/AdemirCamargo57/gqteaMD.git
+cd gqteaMD
+conda create -n gqteamd --file environment.lock.txt   # the exact, tested environment
+conda activate gqteamd
+pip install -e . --no-deps
 gqteaMD --version
 ```
+
+`environment.lock.txt` holds the exact linux-64 packages that the tests ran
+with: Python 3.12, NumPy, cclib, ASE, the `xtb` executable and xtb-python.
+`environment.yml` lists the same packages with loose versions, for development
+(`conda env create -f environment.yml` creates `gqteamd-dev`); see
+[docs/development.md](docs/development.md).
+
+Gaussian is licensed software and is not part of the environment. Set it up as
+usual, for example `source $g16root/g16/bsd/g16.profile` or `module load
+gaussian`, so `g16` is on `PATH`.
+
+Keep runs on a Linux disk, for example `~/gqteaMD-runs/<name>`, not on a Windows
+drive under `/mnt/c` (much slower file access under WSL).
 
 See [USER_MANUAL.md](USER_MANUAL.md) for complete usage instructions.
 
 ## Minimal Run
 
-```powershell
+```bash
 gqteaMD run examples/harmonic.toml
 ```
 
@@ -66,7 +78,7 @@ velocities are supplied or when resuming from a restart file.
 
 Direct XYZ runs use the matching CLI flags:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff --temperature 300 --seed 12345
 ```
 
@@ -95,7 +107,7 @@ energy with the heat bath to control temperature.
 
 Direct XYZ runs use the matching flags:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
 
@@ -104,7 +116,7 @@ gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperat
 The simple classical molecular dynamics provider supports harmonic bonds and
 Lennard-Jones nonbonded interactions:
 
-```powershell
+```bash
 gqteaMD run examples/classical_water.toml
 ```
 
@@ -119,14 +131,14 @@ Cl, Br, and I with automatic bond detection, harmonic bonds, harmonic angles,
 and Lennard-Jones nonbonded interactions. Directly bonded pairs and
 angle-neighbor pairs are excluded from Lennard-Jones interactions:
 
-```powershell
+```bash
 gqteaMD run examples/uff_water.toml
 gqteaMD run examples/uff_methane.toml
 ```
 
 You can also run UFF directly from an XYZ file:
 
-```powershell
+```bash
 gqteaMD run examples/water.xyz --force-provider uff --time-fs 10 --dt-fs 0.5
 ```
 
@@ -135,39 +147,33 @@ aromatic/ring typing, bond-order correction, or electrostatics.
 
 ## xTB Run
 
-The optional xTB provider uses the xtb-python ASE calculator to obtain single
-point energies and forces during gqteaMD propagation. Install the optional
-dependencies first:
+The xTB provider obtains single-point energies and forces from xTB at every MD
+step. Both ways of calling xTB come with the conda environment: the
+xtb-python ASE calculator (the default) and the `xtb` executable. Run the
+included example:
 
-```powershell
-python -m pip install -e .[xtb]
-```
-
-On Windows or newer Python versions, install `xtb-python` separately if pip
-cannot provide the compiled `xtb` package.
-
-Then run the included example:
-
-```powershell
+```bash
 gqteaMD run examples/xtb_water.toml
 ```
 
 You can also use xTB directly from an XYZ file:
 
-```powershell
+```bash
 gqteaMD run examples/water.xyz --force-provider xtb --xtb-method GFN2-xTB --time-fs 10 --dt-fs 0.5
 ```
 
 xTB energies are used in eV and forces in eV/angstrom, matching gqteaMD's
-internal units.
+internal units. xTB treats the system as an isolated molecule (no periodic
+boundaries), using unwrapped coordinates, in both modes.
 
-On Windows, where the Python `xtb` package may be unavailable, set the xTB
-executable path in the TOML file:
+To run the `xtb` executable instead of xtb-python, set `command` in the TOML
+file (`"xtb"` uses the one in the conda environment; a full path selects
+another build):
 
 ```toml
 [force_provider]
 type = "xtb"
-command = "C:/xTB/xtb-6.7.1/bin/xtb.exe"
+command = "xtb"
 method = "GFN2-xTB"
 omp_num_threads = 4
 ```
@@ -233,19 +239,21 @@ resume_from_GEOMETRY = true
 
 Direct XYZ runs can use the matching CLI flags:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --velocities trajectory.vel --forces trajectory.for
 ```
 
 ## Easy Gaussian Run From An XYZ File
 
-If you are in a folder that contains `water.xyz` and Gaussian 09 is installed in
-`C:\G09`, run:
+If you are in a folder that contains `water.xyz` and `g16` is on `PATH`, run:
 
-```powershell
-cd C:\AJCamargo\testeMD
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09
+```bash
+cd ~/gqteaMD-runs/water
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16
 ```
+
+`--gaussian-home /usr/local/g16` instead picks `g16`, `g09` or `g03` from that
+folder.
 
 This runs 20 MD steps because `10 fs / 0.5 fs = 20 steps`. By default, gqteaMD
 uses a 20 angstrom cubic box and writes:
@@ -254,13 +262,13 @@ uses a 20 angstrom cubic box and writes:
 TRAJEC.xyz
 water_gqteaMD.log
 GEOMETRY
-gaussian_steps\
+gaussian_steps/
 ```
 
 You can choose the Gaussian method/basis with `--route`:
 
-```powershell
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09 --route "# B3LYP/6-31G(d) SCF=Tight"
+```bash
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16 --route "# B3LYP/6-31G(d) SCF=Tight"
 ```
 
 ## Gaussian Run
@@ -296,7 +304,7 @@ log = "initial_gqteaMD.log"
 
 Then run:
 
-```powershell
+```bash
 gqteaMD run gaussian.toml
 ```
 

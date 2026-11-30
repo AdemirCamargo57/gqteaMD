@@ -1,13 +1,17 @@
 # gqteaMD User Manual
 
-gqteaMD is a Python molecular dynamics program that uses velocity Verlet integration and modular force providers. It can read atomic coordinates from XYZ files, propagate atoms in an orthorhombic simulation box, and obtain forces from a simple harmonic test potential, a first classical force-field provider, a first UFF provider, optional xTB single-point calculations, or Gaussian single-point force calculations.
+gqteaMD is a Python molecular dynamics program that uses velocity Verlet integration and modular force providers. It can read atomic coordinates from XYZ files, propagate atoms in an orthorhombic simulation box, and obtain forces from a simple harmonic test potential, a first classical force-field provider, a first UFF provider, xTB single-point calculations, or Gaussian single-point force calculations. It runs on Linux only (Oracle Linux, other distributions, or WSL2), in a conda environment from conda-forge.
 
 ## Index
 
 - [1. Requirements](#1-requirements)
 - [2. Installation](#2-installation)
-  - [Updating `gqteaMD.exe` After Code Changes](#updating-gqteamdexe-after-code-changes)
-  - [Oracle Linux 9.5 Installation](#oracle-linux-95-installation)
+  - [Install Conda (Once)](#install-conda-once)
+  - [Install gqteaMD](#install-gqteamd)
+  - [On Windows: Use WSL](#on-windows-use-wsl)
+  - [Updating After Code Changes](#updating-after-code-changes)
+  - [Gaussian Setup](#gaussian-setup)
+  - [Batch Jobs On A Cluster](#batch-jobs-on-a-cluster)
 - [3. Packaging gqteaMD For Students](#3-packaging-gqteamd-for-students)
   - [Build The Package](#build-the-package)
   - [What To Give Students](#what-to-give-students)
@@ -40,294 +44,212 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
 - [17. Units](#17-units)
 - [18. Testing](#18-testing)
 - [19. Troubleshooting](#19-troubleshooting)
-  - [`gqteaMD` command is not recognized](#gqteamd-command-is-not-recognized)
+  - [`gqteaMD runs only on Linux`](#gqteamd-runs-only-on-linux)
+  - [`gqteaMD: command not found`](#gqteamd-command-not-found)
   - [Gaussian command fails](#gaussian-command-fails)
+  - [xTB fails](#xtb-fails)
   - [`No built-in atomic mass for element`](#no-built-in-atomic-mass-for-element)
   - [Energy jumps in Gaussian MD](#energy-jumps-in-gaussian-md)
-  - [Access denied when using `Get-Content`](#access-denied-when-using-get-content)
 - [20. Current Limitations](#20-current-limitations)
 - [21. Recommended First Workflow](#21-recommended-first-workflow)
 
 ## 1. Requirements
 
-gqteaMD works on Windows and Linux.
+gqteaMD runs **only on Linux**:
 
-Required Python version:
+- Oracle Linux 9, on a workstation or a cluster (the tested system);
+- other x86-64 Linux distributions;
+- Linux under WSL2 on Windows, for example the Oracle Linux 9 WSL distribution.
+
+On any other system `gqteaMD` stops at once with:
 
 ```text
-Python 3.11 or newer
+gqteaMD: error: gqteaMD runs only on Linux (Oracle Linux, other Linux distributions, or Linux under WSL2); ...
 ```
 
-Python dependencies:
+All software except Gaussian comes from the conda-forge channel and is listed in
+two files of the project:
+
+- `environment.lock.txt`: the exact linux-64 packages the tests ran with. Use it
+  to install gqteaMD.
+- `environment.yml`: the same packages with loose versions, for development
+  (it creates the environment `gqteamd-dev`).
+
+The environment contains:
 
 ```text
+python 3.12
 numpy
 cclib
-```
-
-Development/test dependency:
-
-```text
+ase, xtb-python   (xTB through its Python API)
+xtb               (the xTB executable)
 pytest
 ```
 
-For Gaussian calculations, Gaussian must be installed separately and available as a command such as `g16`, `g16.exe`, or another local executable name.
+Conda itself is needed once; [Miniforge](https://github.com/conda-forge/miniforge)
+is recommended, and micromamba works the same way.
 
-For xTB calculations, install the optional Python dependencies in the active
-environment:
-
-```powershell
-python -m pip install -e .[xtb]
-```
-
-The xTB provider uses the xtb-python ASE calculator. xTB itself may require
-platform-specific installation steps depending on the operating system and
-Python environment. If pip cannot provide the compiled `xtb` package for your
-platform, install `xtb-python` separately, for example with conda-forge.
+Gaussian is licensed software and is not part of the environment. For Gaussian
+calculations, a Linux Gaussian (`g16`, `g09` or `g03`) must be installed and set
+up in the shell that runs gqteaMD (see [Gaussian Setup](#gaussian-setup)).
 
 ## 2. Installation
 
-Open a terminal in the project folder:
+### Install Conda (Once)
 
-```powershell
-cd C:\gqteaMD\venv\src
-```
-
-Install gqteaMD in editable mode:
-
-```powershell
-python -m pip install -e .[dev]
-```
-
-On Linux or macOS shells, quote the optional dependency expression:
+If `conda --version` already works (for example from a cluster module), skip
+this step. Otherwise install Miniforge in your home folder:
 
 ```bash
-python -m pip install -e ".[dev]"
+curl -L -O https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+bash Miniforge3-Linux-x86_64.sh
 ```
 
-Confirm the installation and check the version:
+Accept the license, keep the default location (`~/miniforge3`), and let it
+initialize your shell. Open a new terminal afterwards.
 
-```powershell
+### Install gqteaMD
+
+```bash
+git clone https://github.com/AdemirCamargo57/gqteaMD.git
+cd gqteaMD
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install -e . --no-deps
 gqteaMD --version
 ```
 
-This prints `gqteaMD <version>`, where the version comes from the installed
-package metadata defined in `pyproject.toml`. After bumping the version, reinstall
-the package so `gqteaMD --version` reports the new number.
+`--no-deps` is deliberate: every dependency comes from conda, and pip installs
+only gqteaMD itself. `-e` (editable) means changes to the source files under
+`gqteaMD/` take effect the next time you run `gqteaMD`.
 
-### Updating `gqteaMD.exe` After Code Changes
-
-On Windows, `gqteaMD.exe` is a small console-script launcher that calls the
-installed Python package entry point:
-
-```text
-gqteaMD.cli:main
-```
-
-After changing files in the `gqteaMD` source code, reinstall the package from
-the project folder:
-
-```powershell
-cd C:\gqteaMD\venv\src
-C:\gqteaMD\venv\Scripts\python.exe -m pip install -e .
-```
-
-Editable mode means normal source-code changes under:
-
-```text
-C:\gqteaMD\venv\src\gqteaMD
-```
-
-are picked up by `gqteaMD.exe` the next time you run it.
-
-Run the test suite before using the changed program:
-
-```powershell
-cd C:\gqteaMD\venv\src
-C:\gqteaMD\venv\Scripts\python.exe -m pytest
-```
-
-If you changed `pyproject.toml`, package metadata, dependencies, or the console
-script entry point, run the editable install command again:
-
-```powershell
-C:\gqteaMD\venv\Scripts\python.exe -m pip install -e .
-```
-
-### Oracle Linux 9.5 Installation
-
-On Oracle Linux 9.5, install gqteaMD into a fresh Linux Python environment.
-Do not copy a Windows `venv` folder to Linux, because virtual environments are
-specific to one operating system and Python installation.
-
-Install Python 3.11 and basic tools:
+Activate the environment in every new terminal (and in every batch job) before
+running gqteaMD:
 
 ```bash
-sudo dnf install -y python3.11 python3.11-pip git
+conda activate gqteamd
 ```
 
-If you plan to build from source, run tests, or install packages that need
-local compilation, also install the compiler and Python headers:
+`gqteaMD --version` prints `gqteaMD <version>`, read from the installed package
+metadata in `pyproject.toml`.
+
+### On Windows: Use WSL
+
+gqteaMD does not run in Windows itself. Install WSL2 with a Linux distribution
+(for example Oracle Linux 9 from the Microsoft Store), open its terminal and
+follow the steps above **inside WSL**. Notes:
+
+- Install Miniforge and the environment in the Linux home folder (`~`), never on
+  a Windows drive.
+- Windows drives are visible under `/mnt/c`, `/mnt/d`, ...: `C:\data\water.xyz`
+  is `/mnt/c/data/water.xyz`. You can read inputs from there, but keep runs on
+  the Linux disk, for example `~/gqteaMD-runs/<name>`: file access under
+  `/mnt/c` is much slower, and Gaussian and xTB write many files.
+- TOML files written by the Windows input builder (gqteaWinToga) can be used
+  as they are; copy them with their XYZ file to the run folder.
+
+### Updating After Code Changes
+
+With the editable install, edits to the Python files are picked up
+automatically. Reinstall only after changing `pyproject.toml` (the version,
+dependencies or the `gqteaMD` entry point):
 
 ```bash
-sudo dnf install -y gcc gcc-c++ python3.11-devel
+conda activate gqteamd
+pip install -e . --no-deps
 ```
 
-Create and activate a virtual environment:
-
-```bash
-python3.11 -m venv ~/gqteaMD-env
-source ~/gqteaMD-env/bin/activate
-python -m pip install --upgrade pip setuptools wheel
-```
-
-If you have the gqteaMD source folder, install it in editable mode from the
-project folder:
-
-```bash
-cd /path/to/gqteaMD
-python -m pip install -e ".[dev]"
-```
-
-For a normal runtime installation without development and test tools, use:
-
-```bash
-python -m pip install -e .
-```
-
-If you have a built wheel file from the `dist` folder, install that wheel
-instead:
-
-```bash
-python -m pip install dist/gqteaMD-0.2.0-py3-none-any.whl
-```
-
-If you installed gqteaMD from a Linux wheel file, such as
-`gqteamd-0.3.0-py3-none-any.whl`, and want to replace it with a newer modified
-version, uninstall the old package from the same Python environment first.
-Activate the environment if you used one:
-
-```bash
-source /path/to/gqteaMD-env/bin/activate
-```
-
-Then uninstall the installed package:
-
-```bash
-python -m pip uninstall gqteamd
-```
-
-If you are not sure of the exact installed package name, check the active
+When `environment.lock.txt` changes (a new tested environment), recreate the
 environment:
 
 ```bash
-python -m pip list | grep -i gq
-python -m pip show gqteamd
+conda env remove -n gqteamd
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install -e . --no-deps
 ```
 
-Then install the new modified wheel:
+Run the tests after any change (see [18. Testing](#18-testing)).
+
+### Gaussian Setup
+
+Gaussian must work from the same shell before gqteaMD can use it. With a local
+Gaussian 16 installed under `/usr/local/g16`:
 
 ```bash
-python -m pip install /path/to/new-modified.whl
+export g16root=/usr/local
+source $g16root/g16/bsd/g16.profile
+which g16
 ```
 
-As an alternative, replace the installed wheel directly:
+Add those two lines to `~/.bashrc` to make them permanent. On a cluster, the
+site usually provides a module instead, for example `module load gaussian`.
 
-```bash
-python -m pip install --force-reinstall /path/to/new-modified.whl
-```
-
-Check that the command is available:
-
-```bash
-gqteaMD --help
-gqteaMD run examples/harmonic.toml
-```
-
-For Gaussian calculations on Linux, first make sure Gaussian works from the
-same terminal:
-
-```bash
-g16
-```
-
-Then use the Linux Gaussian command in the TOML file:
+Then use the command name in the TOML file:
 
 ```toml
 command = "g16"
 ```
 
-Or run directly from an XYZ file, changing the Gaussian path if needed:
+or run directly from an XYZ file:
 
 ```bash
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /path/to/gaussian
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16
 ```
 
-Check that the command is available:
+`--gaussian-home /usr/local/g16` instead looks for `g16`, `g09` or `g03` in that
+folder.
 
-```powershell
-gqteaMD --help
+### Batch Jobs On A Cluster
+
+A batch job starts a fresh shell, so the job script must set up conda and
+Gaussian itself before calling gqteaMD. The lines below go after the
+scheduler's own directives (Slurm, PBS, ...):
+
+```bash
+source ~/miniforge3/etc/profile.d/conda.sh
+conda activate gqteamd
+source $g16root/g16/bsd/g16.profile     # or: module load gaussian
+export OMP_NUM_THREADS=1                # match nproc / omp_num_threads to the cores you requested
+cd ~/gqteaMD-runs/water
+gqteaMD run water.toml
 ```
 
 ## 3. Packaging gqteaMD For Students
 
-If you want to distribute gqteaMD to students, build a Python wheel package.
-Do not distribute the `venv` folder, because virtual environments are specific
-to one computer and usually do not work correctly on other machines.
+Students install the same tested environment from `environment.lock.txt` and a
+wheel of gqteaMD. They need Linux: on Windows, WSL2 with Miniforge installed
+inside it (see [On Windows: Use WSL](#on-windows-use-wsl)).
 
 ### Build The Package
 
-On the instructor computer, open PowerShell in the project folder:
+In the project folder, with the environment active:
 
-```powershell
-cd C:\gqteaMD\venv\src
+```bash
+conda activate gqteamd
+pip wheel . --no-deps --no-build-isolation -w dist
 ```
 
-Install the Python build tool:
-
-```powershell
-python -m pip install build
-```
-
-Build the package:
-
-```powershell
-python -m build
-```
-
-This creates a `dist` folder containing files similar to:
+This creates:
 
 ```text
-dist\gqteamd-0.1.0-py3-none-any.whl
-dist\gqteamd-0.1.0.tar.gz
+dist/gqteamd-<version>-py3-none-any.whl
 ```
 
-These two files are Python package distribution files:
-
-- `gqteamd-0.1.0-py3-none-any.whl` is the wheel package. This is the
-  easiest file for students to install, because it is already built.
-- `gqteamd-0.1.0.tar.gz` is the source distribution. It contains the
-  package source code and packaging metadata. It is mostly a backup or
-  source package for package indexes, and students usually do not need it.
-
-For normal student installation, give students the `.whl` file and have them
-install that file with `pip`. You do not need to give students both files
-unless you specifically want them to have the source distribution too.
-
-If the student computer does not have internet access, also provide wheel
-files for any required Python dependencies that are not already installed.
+The wheel contains only gqteaMD; all other packages come from the lock file.
 
 ### What To Give Students
 
 For a class distribution, make a zip file containing:
 
 ```text
-gqteamd-0.1.0-py3-none-any.whl
-water.xyz
-water.toml
-examples\methane.xyz
-examples\uff_water.toml
-examples\uff_methane.toml
+gqteamd-<version>-py3-none-any.whl
+environment.lock.txt
+examples/water.xyz
+examples/methane.xyz
+examples/uff_water.toml
+examples/uff_methane.toml
+examples/xtb_water.toml
 README.md
 USER_MANUAL.md
 ```
@@ -335,71 +257,49 @@ USER_MANUAL.md
 You can also include additional example XYZ and TOML files for different
 molecules or methods.
 
-Gaussian is not included in the gqteaMD package. Each student must have
-Gaussian installed separately, and each TOML file must point to the correct
-Gaussian executable on that student's computer.
-
-For example, if Gaussian 09 for Windows is installed in `C:\G09W`, use:
-
-```toml
-command = "C:/G09W/g09.exe"
-```
+Gaussian is not included. Students who run Gaussian need their own licensed
+Linux Gaussian, set up as in [Gaussian Setup](#gaussian-setup). xTB is
+included in the environment.
 
 ### Student Installation
 
-Students should create their own Python environment:
+In a Linux (or WSL) terminal, in the folder with the unzipped files:
 
-```powershell
-python -m venv gqteaMD-env
-.\gqteaMD-env\Scripts\Activate.ps1
-```
-
-Then install the wheel file:
-
-```powershell
-python -m pip install .\gqteamd-0.1.0-py3-none-any.whl
-```
-
-Check that the command is available:
-
-```powershell
-gqteaMD --help
+```bash
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install --no-deps gqteamd-<version>-py3-none-any.whl
+gqteaMD --version
 ```
 
 Then run an example:
 
-```powershell
-gqteaMD run water.toml
+```bash
+cd examples
+gqteaMD run uff_water.toml
 ```
-
-If PowerShell does not recognize `gqteaMD`, run it using the full path inside
-the student's environment:
-
-```powershell
-& .\gqteaMD-env\Scripts\gqteaMD.exe run water.toml
-```
-
-In PowerShell, the `&` symbol is the call operator. It tells PowerShell to run
-the following path as a command. This is useful when running an executable by
-its full path, especially if the path contains spaces.
 
 ### Student Quick Run Without TOML
 
-Students can also run directly from an XYZ file:
+Students can also run directly from an XYZ file, for example with xTB:
 
-```powershell
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09W
+```bash
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider xtb
 ```
 
-This command runs a 10 fs simulation using a 0.5 fs timestep. The
-`--gaussian-home` folder must be changed if Gaussian is installed somewhere
-else.
+or with Gaussian:
+
+```bash
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16
+```
+
+This runs a 10 fs simulation using a 0.5 fs timestep.
 
 ## 4. Running The Example
 
 The project includes a small harmonic-force example:
 
-```powershell
+```bash
 gqteaMD run examples/harmonic.toml
 ```
 
@@ -419,7 +319,7 @@ You can now run directly from an XYZ file without writing a TOML file first.
 Suppose you are working in:
 
 ```text
-C:\AJCamargo\testeMD
+~/gqteaMD-runs/water
 ```
 
 and this folder contains:
@@ -428,17 +328,17 @@ and this folder contains:
 water.xyz
 ```
 
-If Gaussian 09 is installed in:
+If Gaussian 16 is installed in:
 
 ```text
-C:\G09
+/usr/local/g16
 ```
 
 run:
 
-```powershell
-cd C:\AJCamargo\testeMD
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09
+```bash
+cd ~/gqteaMD-runs/water
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16
 ```
 
 This means:
@@ -446,7 +346,9 @@ This means:
 - `water.xyz`: starting geometry.
 - `--time-fs 10`: total MD simulation time is 10 femtoseconds.
 - `--dt-fs 0.5`: each MD step is 0.5 femtoseconds.
-- `--gaussian-home C:\G09`: tells gqteaMD where to find Gaussian 09.
+- `--gaussian-home /usr/local/g16`: the folder where gqteaMD looks for `g16`,
+  `g09` or `g03`. When `g16` is already on `PATH` (see
+  [Gaussian Setup](#gaussian-setup)), `--gaussian-command g16` does the same.
 
 Because:
 
@@ -457,7 +359,7 @@ Because:
 gqteaMD runs 20 integration steps. If you prefer to give the maximum number of
 steps directly, use `--steps`:
 
-```powershell
+```bash
 gqteaMD run water.xyz --steps 20 --dt-fs 0.5 --gaussian-home C:\G09
 ```
 
@@ -467,7 +369,7 @@ Default output files are written in the same folder as `water.xyz`:
 TRAJEC.xyz
 water_gqteaMD.log
 GEOMETRY
-gaussian_steps\
+gaussian_steps/
 ```
 
 The default Gaussian route is:
@@ -479,26 +381,26 @@ The default Gaussian route is:
 gqteaMD automatically adds `Force` and `NoSymm` if they are missing. To choose a
 different Gaussian route, pass `--route`:
 
-```powershell
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09 --route "# HF/3-21G SCF=Tight"
+```bash
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16 --route "# HF/3-21G SCF=Tight"
 ```
 
 By default, direct XYZ runs use a cubic 20 angstrom cell. To change it:
 
-```powershell
-gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home C:\G09 --cell 30 30 30
+```bash
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16 --cell 30 30 30
 ```
 
 For a quick test without Gaussian, use the harmonic provider:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider harmonic
 ```
 
 To start a direct XYZ run with thermal velocities instead of starting from
 rest, add `--temperature` in kelvin. Use `--seed` for reproducible velocities:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff --temperature 300 --seed 12345
 ```
 
@@ -508,7 +410,7 @@ matches the requested value.
 
 For a small UFF run without Gaussian or a TOML file, use:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
 ```
 
@@ -579,8 +481,8 @@ resume_from_GEOMETRY = false
 
 Run it with:
 
-```powershell
-gqteaMD run path\to\config.toml
+```bash
+gqteaMD run path/to/config.toml
 ```
 
 Paths inside the configuration file are interpreted relative to the location of the configuration file.
@@ -799,7 +701,7 @@ Notes:
 
 Direct XYZ runs enable the same thermostat with command-line flags:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
 
@@ -877,7 +779,7 @@ Fields:
 
 Run the included classical example with:
 
-```powershell
+```bash
 gqteaMD run examples/classical_water.toml
 ```
 
@@ -1029,7 +931,7 @@ differences, while angle forces are analytic.
 
 Run the included UFF examples with:
 
-```powershell
+```bash
 gqteaMD run examples/uff_water.toml
 gqteaMD run examples/uff_methane.toml
 gqteaMD run examples/uff_water_charged.toml
@@ -1045,7 +947,7 @@ The additional UFF examples demonstrate:
 
 You can also run UFF directly from an XYZ file:
 
-```powershell
+```bash
 gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
 ```
 
@@ -1075,31 +977,28 @@ Reference implementations and parameter sources used while extending UFF:
 
 ## 12. xTB Force Provider
 
-The optional xTB force provider builds an ASE `Atoms` object at each force
-evaluation, attaches the xtb-python ASE calculator, and reads the resulting
-potential energy and Cartesian forces. ASE/xTB energies are in eV and forces
-are in eV/angstrom, so no unit conversion is needed inside gqteaMD.
+The xTB force provider computes a GFN-xTB (or GFN-FF) single point at every
+force evaluation. Everything it needs is in the conda environment (`xtb`,
+`xtb-python` and `ase` from conda-forge), and it can call xTB in two ways:
 
-To use xtb.exe as an external program, like Gaussian, go to https://github.com/grimme-lab/xtb/releasesOpens a new window, 
-download the Windows version, and extract it.
+- **xtb-python (default, no `command`)**: gqteaMD builds an ASE `Atoms` object,
+  attaches the xtb-python ASE calculator, and reads the potential energy and
+  Cartesian forces. ASE/xTB energies are in eV and forces in eV/angstrom, so no
+  unit conversion is needed.
+- **xtb executable (`command` set)**: gqteaMD writes an XYZ file per step, runs
+  `xtb <file> --grad`, and reads the gradient file it writes. Every step runs
+  in its own folder under `workdir` (default `xtb_steps`), with `xtb.stdout`
+  and `xtb.stderr` kept for inspection.
 
-Install the optional dependencies before using this provider(this option only work for linux)
-
-```powershell
-cd C:\gqteaMD\venv\src
-python -m pip install -e .[xtb]
-```
-
-On Windows or newer Python versions, pip may only install ASE from this extra.
-In that case, install `xtb-python` separately, for example with conda-forge.
+Both modes give the same energies and forces (the test suite checks this).
 
 Example:
 
 ```toml
 [force_provider]
 type = "xtb"
-# Optional on Linux when xtb-python is installed; recommended on Windows.
-command = "C:/xTB/xtb-6.7.1/bin/xtb.exe"
+# Omit `command` to use xtb-python; "xtb" runs the executable of the conda environment.
+command = "xtb"
 method = "GFN2-xTB"
 charge = 0
 multiplicity = 1
@@ -1114,37 +1013,42 @@ cache_api = true
 Fields:
 
 - `type`: must be `"xtb"`.
-- `command`: optional xTB executable path. When present, gqteaMD runs this
-  executable with `--grad` and reads the generated gradient file. This is the
-  recommended Windows/pip-only mode.
-- `method`: xTB method name. The default is `"GFN2-xTB"`.
-- `charge`: total molecular charge. The value is stored on the ASE `Atoms`
-  object as initial charges for xTB.
+- `command`: optional xTB executable. `"xtb"` uses the one on `PATH` (the
+  conda environment's); a full path selects another build. When present,
+  gqteaMD runs the executable instead of xtb-python.
+- `workdir`: folder for the per-step executable runs. The default is
+  `"xtb_steps"`. Used only with `command`.
+- `method`: xTB method name: `"GFN2-xTB"` (default), `"GFN1-xTB"`,
+  `"GFN0-xTB"` or `"GFN-FF"`.
+- `charge`: total molecular charge (`--chrg` for the executable; initial
+  charges on the ASE `Atoms` object for xtb-python).
 - `multiplicity`: spin multiplicity. gqteaMD maps this to an unpaired-electron
-  count of `multiplicity - 1` on the ASE `Atoms` object.
+  count of `multiplicity - 1` (`--uhf` for the executable).
 - `accuracy`: numerical xTB accuracy setting. The default is `1.0`.
 - `electronic_temperature`: electronic temperature in K. The default is
   `300.0`.
 - `max_iterations`: maximum self-consistent iterations. The default is `250`.
+  Used by xtb-python only.
 - `omp_num_threads`: when set, gqteaMD sets `OMP_NUM_THREADS` and
   `MKL_NUM_THREADS` to this positive integer before calling xtb-python or
   launching the xTB executable. This makes the setting effective for xTB builds
   linked against Intel MKL as well as OpenMP-controlled regions.
-- `solvent`: GBSA implicit solvent name accepted by xtb-python. The default is
-  `"none"`.
+- `solvent`: GBSA implicit solvent name, for example `"water"` (`--gbsa` for the
+  executable). The default is `"none"`.
 - `cache_api`: when `true`, ask xtb-python to reuse API objects where possible.
+  Used by xtb-python only.
 - `use_unwrapped_positions`: when `true`, pass continuous unwrapped
   coordinates reconstructed from gqteaMD image flags. The default is `true`.
 
 Run the included xTB example with:
 
-```powershell
+```bash
 gqteaMD run examples/xtb_water.toml
 ```
 
 You can also run xTB directly from an XYZ file:
 
-```powershell
+```bash
 gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider xtb --xtb-method GFN2-xTB
 ```
 
@@ -1152,18 +1056,21 @@ The direct XYZ xTB mode also uses `--charge` and `--multiplicity`.
 
 ## 13. Important xTB/PBC Note
 
-gqteaMD has periodic boundary handling for the MD coordinates, but molecular
-xTB calculations through the ASE calculator are not automatically equivalent
-to a fully periodic condensed-phase simulation.
+gqteaMD has periodic boundary handling for the MD coordinates, but xTB always
+treats the system as an **isolated molecule (or cluster)**, in both modes. The
+MD box is not passed to xTB as a periodic cell.
 
 This means:
 
 - gqteaMD wraps atoms inside the orthorhombic box.
-- xTB receives the atomic coordinates for the current molecular structure.
+- xTB receives the atomic coordinates for the current molecular structure, with
+  no periodic boundary conditions.
 - By default, gqteaMD sends unwrapped coordinates to avoid breaking molecules
   across a periodic boundary.
-- You should validate the chosen xTB method and boundary treatment for the
-  chemistry and system size you want to simulate.
+- A condensed-phase (periodic) xTB simulation is not supported: xtb-python
+  cannot run periodic GFN2-xTB or GFN-FF.
+- You should validate the chosen xTB method for the chemistry and system size
+  you want to simulate.
 
 ## 14. Gaussian Force Provider
 
@@ -1193,19 +1100,17 @@ Fields:
   gqteaMD writes `%nprocshared=<nproc>` into each Gaussian input file.
 - `workdir`: folder where Gaussian input/output files are written.
 
-On Linux, the command is often:
+The command is usually:
 
 ```toml
 command = "g16"
 ```
 
-On Windows, it may be:
-
-```toml
-command = "g16.exe"
-```
-
-Use the command that works in your terminal.
+It must work in the shell that runs gqteaMD (see
+[Gaussian Setup](#gaussian-setup)); a full path such as
+`"/usr/local/g16/g16"` also works. gqteaMD runs `g16 step_NNNNNN.gjf` in
+`workdir`, with a private scratch folder (`GAUSS_SCRDIR`) per step that is
+removed afterwards.
 
 gqteaMD automatically ensures that the Gaussian route includes:
 
@@ -1317,7 +1222,7 @@ The legacy `pos.xyz`, `vel.xyz`, and `forces.xyz` files are no longer written.
 
 For direct XYZ runs, use the matching command-line options:
 
-```powershell
+```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --velocities traj.vel --forces traj.for
 ```
 
@@ -1344,7 +1249,7 @@ resume_from_RESTART = true
 
 Then run the same command again:
 
-```powershell
+```bash
 gqteaMD run your_input.toml
 ```
 
@@ -1391,17 +1296,22 @@ single atom therefore reports a temperature of zero.
 
 ## 18. Testing
 
-Run the test suite:
+Run the test suite from the project folder, with the environment active:
 
-```powershell
+```bash
+conda activate gqteamd
 python -m pytest
 ```
 
-Expected result:
+Expected result: every test passes.
 
-```text
-all tests passed
-```
+Besides unit tests, the suite runs the real programs: the `xtb` executable and
+xtb-python (both in the conda environment; their forces are checked against
+finite differences of their energies, and against each other), and Gaussian 16
+when `g16` is on `PATH`. A real-program test whose program is missing is
+reported as skipped; `python -m pytest -rs` lists the reasons. The GitHub
+continuous-integration run (Oracle Linux 9, the exact `environment.lock.txt`
+environment) has no Gaussian, so the Gaussian test is skipped there.
 
 The UFF tests are organized as a validation ladder:
 
@@ -1414,13 +1324,13 @@ The UFF tests are organized as a validation ladder:
 
 For force-field development, run at least:
 
-```powershell
+```bash
 python -m pytest tests/test_uff.py tests/test_cli.py
 ```
 
 Then run representative examples:
 
-```powershell
+```bash
 gqteaMD run examples/uff_water.toml
 gqteaMD run examples/uff_water_charged.toml
 gqteaMD run examples/uff_ethene_explicit_topology.toml
@@ -1432,43 +1342,58 @@ do not prove chemical transferability for every UFF atom type or molecule.
 
 ## 19. Troubleshooting
 
-### `gqteaMD` command is not recognized
+### `gqteaMD runs only on Linux`
 
-The package may not be installed in the active Python environment.
+gqteaMD was started outside Linux, for example from Windows PowerShell or
+Command Prompt. Open the WSL terminal and run it there (see
+[On Windows: Use WSL](#on-windows-use-wsl)).
 
-Run:
+### `gqteaMD: command not found`
 
-```powershell
-python -m pip install -e .[dev]
+The conda environment is not active in this shell, or gqteaMD is not installed
+in it. Run:
+
+```bash
+conda activate gqteamd
+gqteaMD --version
 ```
 
-Then try:
+If the command is still missing, install gqteaMD into the environment from the
+project folder:
 
-```powershell
-gqteaMD --help
+```bash
+pip install -e . --no-deps
 ```
 
 ### Gaussian command fails
 
-Check that Gaussian works directly from the same terminal.
+Check that Gaussian works directly from the same terminal:
 
-For example:
-
-```powershell
-g16
+```bash
+which g16
 ```
 
-or:
+If nothing is printed, set Gaussian up first (see
+[Gaussian Setup](#gaussian-setup)): `source $g16root/g16/bsd/g16.profile`, or
+`module load gaussian` on a cluster. In a batch job, the job script must do
+this itself.
 
-```powershell
-g16.exe
-```
-
-If your Gaussian command has a different name, update the TOML file:
+If your Gaussian command has a different name or location, update the TOML
+file:
 
 ```toml
-command = "your_gaussian_command"
+command = "/path/to/g16"
 ```
+
+When Gaussian runs but fails, read the step's log file in `workdir`, for
+example `gaussian_steps/step_000000.log`.
+
+### xTB fails
+
+With `command` set, each step keeps `xtb.stdout` and `xtb.stderr` in its own
+folder under `xtb_steps/`. Without `command` (xtb-python), the error is printed
+directly. Check that the environment is active (`which xtb`,
+`python -c "import xtb"`).
 
 ### `No built-in atomic mass for element`
 
@@ -1488,20 +1413,6 @@ Possible causes:
 - The system is not suitable for molecular Gaussian calculations with wrapped coordinates.
 
 Try a smaller timestep and tighter SCF settings.
-
-### Access denied when using `Get-Content`
-
-Do not run `Get-Content` on a folder. Use it on a file:
-
-```powershell
-Get-Content .\gqteaMD\cli.py
-```
-
-To list files:
-
-```powershell
-Get-ChildItem .\gqteaMD -Recurse
-```
 
 ## 20. Current Limitations
 

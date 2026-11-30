@@ -6,9 +6,7 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
-import struct
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,9 +18,6 @@ from gqteaMD.forces.base import ForceResult
 
 
 SCF_DONE_RE = re.compile(r"SCF Done:\s+E\([^)]+\)\s+=\s+([-+]?\d+\.\d+)")
-MEMORY_RE = re.compile(r"^\s*([0-9]*\.?[0-9]+)\s*([KMGT]?)(?:I?B)?\s*$", re.IGNORECASE)
-PE_MACHINE_I386 = 0x014C
-MAX_32BIT_GAUSSIAN_MEMORY_MB = 1800.0
 
 
 @dataclass
@@ -50,7 +45,6 @@ class GaussianForceProvider:
     def compute(self, system: System, state: State) -> ForceResult:
         """Write one Gaussian input, run it, and parse the resulting forces."""
         command = self._resolve_command()
-        self._validate_memory_for_command(command)
         stem = f"step_{state.step:06d}"
         input_path = self.workdir / f"{stem}.gjf"
         output_path = self.workdir / f"{stem}.log"
@@ -72,18 +66,6 @@ class GaussianForceProvider:
         ) as scratch_dir:
             env = os.environ.copy()
             env["GAUSS_SCRDIR"] = str(Path(scratch_dir).resolve())
-
-            if _uses_windows_output_argument(command):
-                return subprocess.run(
-                    [command, str(input_path.resolve()), str(output_path.resolve())],
-                    cwd=scratch_dir,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    check=False,
-                    env=env,
-                )
-
             with output_path.open("w", encoding="utf-8") as output:
                 return subprocess.run(
                     [command, input_path.name],
@@ -102,7 +84,8 @@ class GaussianForceProvider:
             if not command_path.exists():
                 raise FileNotFoundError(
                     f"Gaussian command not found: {self.command}. "
-                    "Check the path in water.toml, or use --gaussian-home with the folder that contains g09.exe."
+                    "Check the command path in the TOML file, or use --gaussian-home with the folder "
+                    "that contains g16 or g09, for example /usr/local/g16."
                 )
             return str(command_path)
 
@@ -110,20 +93,10 @@ class GaussianForceProvider:
         if resolved is None:
             raise FileNotFoundError(
                 f"Gaussian command not found on PATH: {self.command}. "
-                "Use a full path such as C:/G09W/g09.exe, or run with --gaussian-home C:\\G09W."
+                "Source your Gaussian profile (for example g16.profile) so the command is on PATH, "
+                "use a full path such as /usr/local/g16/g16, or run with --gaussian-home /usr/local/g16."
             )
         return resolved
-
-    def _validate_memory_for_command(self, command: str) -> None:
-        """Fail early for memory requests that are unsafe for 32-bit Gaussian."""
-        if self.memory is None or not _is_windows_32bit_executable(Path(command)):
-            return
-        memory_mb = _memory_to_megabytes(self.memory)
-        if memory_mb is not None and memory_mb > MAX_32BIT_GAUSSIAN_MEMORY_MB:
-            raise ValueError(
-                "Gaussian memory is too high for the 32-bit Gaussian executable "
-                f"({self.memory}). Use a value at or below 1800MB, or run a 64-bit Gaussian build."
-            )
 
     def _render_input(self, system: System, state: State) -> str:
         """Render the Gaussian input text for the current MD state."""
@@ -165,7 +138,7 @@ def _gaussian_positions(system: System, state: State) -> np.ndarray:
 
 def _gaussian_link0_path(path: Path) -> str:
     """Format a path for Gaussian Link 0 directives."""
-    return str(path.resolve()).replace("\\", "/")
+    return str(path.resolve())
 
 
 def _resolve_link0_path(workdir: Path, value: str) -> Path:
@@ -174,48 +147,6 @@ def _resolve_link0_path(workdir: Path, value: str) -> Path:
     if path.is_absolute():
         return path
     return workdir / path
-
-
-def _memory_to_megabytes(value: str) -> float | None:
-    """Convert simple Gaussian memory strings to megabytes when possible."""
-    match = MEMORY_RE.match(value)
-    if match is None:
-        return None
-    amount = float(match.group(1))
-    unit = match.group(2).upper()
-    if unit in ("", "M"):
-        return amount
-    if unit == "K":
-        return amount / 1024.0
-    if unit == "G":
-        return amount * 1024.0
-    if unit == "T":
-        return amount * 1024.0 * 1024.0
-    return None
-
-
-def _is_windows_32bit_executable(path: Path) -> bool:
-    """Return true when a Windows PE executable is marked as 32-bit x86."""
-    try:
-        with path.open("rb") as handle:
-            if handle.read(2) != b"MZ":
-                return False
-            handle.seek(0x3C)
-            pe_offset = struct.unpack("<I", handle.read(4))[0]
-            handle.seek(pe_offset)
-            if handle.read(4) != b"PE\0\0":
-                return False
-            machine = struct.unpack("<H", handle.read(2))[0]
-            return machine == PE_MACHINE_I386
-    except OSError:
-        return False
-
-
-def _uses_windows_output_argument(command: str) -> bool:
-    """Detect Gaussian Windows launchers that accept an explicit log path."""
-    if sys.platform != "win32":
-        return False
-    return Path(command).name.lower() in {"g03.exe", "g09.exe", "g09w.exe", "g16.exe"}
 
 
 def parse_gaussian_output(path: str | Path) -> ForceResult:

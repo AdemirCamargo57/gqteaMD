@@ -54,12 +54,9 @@ class XTBForceProvider:
         _set_xtb_thread_environment(self.omp_num_threads)
         Atoms, XTB = _load_ase_xtb()
         positions = state.unwrapped_positions(system.cell) if self.use_unwrapped_positions else state.positions
-        atoms = Atoms(
-            symbols=system.symbols,
-            positions=positions,
-            cell=system.cell.matrix,
-            pbc=system.cell.periodic,
-        )
+        # An isolated molecule, like the xtb executable path and Gaussian: xtb-python cannot
+        # do periodic GFN2-xTB or GFN-FF, and the MD box is not a crystal cell for xTB.
+        atoms = Atoms(symbols=system.symbols, positions=positions, pbc=False)
         self._apply_charge_and_spin(atoms)
         atoms.calc = XTB(**self._calculator_kwargs())
 
@@ -118,9 +115,10 @@ def _load_ase_xtb() -> tuple[type[Any], type[Any]]:
         from xtb.ase.calculator import XTB
     except ImportError as exc:
         raise ImportError(
-            "The xTB force provider requires optional dependencies. "
-            "Install them with `python -m pip install -e .[xtb]`, or install ASE "
-            "and xtb-python in the active environment."
+            "The xTB force provider needs ASE and xtb-python. They are part of the gqteaMD "
+            "conda environment (environment.yml); in another environment install them with "
+            "`conda install -c conda-forge ase xtb-python`, or set `command = \"xtb\"` to use "
+            "the xtb executable instead."
         ) from exc
     return Atoms, XTB
 
