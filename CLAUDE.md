@@ -25,8 +25,8 @@ Developer details: [docs/development.md](docs/development.md).
 
 The source is `C:\gqteaMD\venv\src` = `/mnt/c/gqteaMD/venv/src` in WSL. **Run
 Python, tests and gqteaMD inside WSL**, in the `gqteamd-dev` conda env — the old
-Windows venv (`C:\gqteaMD\venv\Scripts`) is obsolete and the suite no longer
-passes on Windows. From the Windows side, wrap commands like:
+Windows venv was deleted on 2026-11-30 (only `src` is left in `C:\gqteaMD\venv`), so
+there is no Windows Python for this project, and the suite does not pass on Windows. From the Windows side, wrap commands like:
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`

@@ -6,7 +6,7 @@
   workstation or cluster. gqteaMD is Linux-only: `gqteaMD` exits with an error on any other
   platform, and the test suite runs only on Linux.
 - The conda environment lives in WSL (`~/miniforge3/envs/gqteamd-dev`), never in the Windows
-  folder. The old Windows `venv` (`C:\gqteaMD\venv\Scripts`) is no longer used.
+  folder. The old Windows `venv` was removed; only `src` is left in `C:\gqteaMD\venv`.
 - Keep MD runs and large outputs on the Linux disk, for example `~/gqteaMD-runs/`.
 
 ## One-time setup (WSL)
@@ -108,3 +108,16 @@ pip wheel . --no-deps --no-build-isolation -w dist
 ```
 Students install `environment.lock.txt` and then the wheel with `pip install --no-deps`
 (USER_MANUAL.md, section 3).
+
+## Open ideas
+Deferred improvements, none of them a known bug:
+
+- A `--traceback` (or `--debug`) flag: `gqteaMD` catches every exception in `cli.main()` and
+  prints only `gqteaMD: error: <message>`, which hides the stack trace when debugging.
+- Analytic UFF torsion and inversion forces: they are finite differences of the energy today
+  (`_add_finite_difference_forces` in `forces/uff.py`), which costs extra energy evaluations
+  per step; bonds, angles and the nonbonded terms are analytic.
+
+Settled: the half-box cutoff guard is done (the neighbor-list skin does not count, so the
+UFF examples still run), and `UFFForceProvider._angle_energy` is not dead code: the
+finite-difference check of the angle forces in `tests/test_uff.py` uses it.
