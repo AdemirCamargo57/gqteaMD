@@ -997,6 +997,16 @@ force evaluation. Everything it needs is in the conda environment (`xtb`,
 
 Both modes give the same energies and forces (the test suite checks this).
 
+**Known xTB issue (xtb 6.7.1).** The environment has xtb 6.7.1, because the
+conda-forge xtb-python package requires a version below 6.8. That xtb returns
+wrong GFN2-xTB (and, less so, GFN1-xTB) forces when two atoms lie *exactly*
+along a Cartesian axis, for example a bond along x with both atoms at y = z = 0;
+GFN-FF is not affected, and xtb 6.8.0 fixes it. In dynamics the atoms leave such
+an alignment after the first step, so at most the first step's forces are off,
+but a hand-built or symmetry-oriented starting geometry can hit it. To be safe,
+start from a geometry without exactly axis-aligned atom pairs (an xTB-optimized
+geometry, or one with its coordinates perturbed by about 0.001 angstrom).
+
 Example:
 
 ```toml
@@ -1024,7 +1034,9 @@ Fields:
 - `workdir`: folder for the per-step executable runs. The default is
   `"xtb_steps"`. Used only with `command`.
 - `method`: xTB method name: `"GFN2-xTB"` (default), `"GFN1-xTB"`,
-  `"GFN0-xTB"` or `"GFN-FF"`.
+  `"GFN0-xTB"` or `"GFN-FF"`. GFN0-xTB needs the executable (`command`):
+  xtb-python 22.1 cannot set it up. gqteaMD points `XTBPATH` at the conda
+  environment's xtb parameter files when it is not set, which GFN0-xTB needs.
 - `charge`: total molecular charge (`--chrg` for the executable; initial
   charges on the ASE `Atoms` object for xtb-python).
 - `multiplicity`: spin multiplicity. gqteaMD maps this to an unpaired-electron

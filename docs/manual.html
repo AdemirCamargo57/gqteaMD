@@ -1,0 +1,1186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gqteaMD User Manual</title>
+<meta name="description" content="The gqteaMD user manual: installation on Linux with conda, the input file, every force provider, the thermostat, the output and restart files, and troubleshooting.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Generated from USER_MANUAL.md by tools/site/make_manual.py: edit the Markdown, then rerun it. -->
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="index.html" aria-label="gqteaMD home">
+      <img src="icon.svg" alt="" width="36" height="36">
+      <span>gqteaMD</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="student-guide.html">Student guide</a>
+      <a href="#index">Contents</a>
+      <a href="USER_MANUAL.md" download>Download as Markdown</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top" class="guide manual">
+  <div class="wrap">
+<h1 id="gqteamd-user-manual">gqteaMD User Manual</h1>
+<p>gqteaMD is a Python molecular dynamics program that uses velocity Verlet integration and modular force providers. It can read atomic coordinates from XYZ files, propagate atoms in an orthorhombic simulation box, and obtain forces from a simple harmonic test potential, a first classical force-field provider, a first UFF provider, xTB single-point calculations, or Gaussian single-point force calculations. It runs on Linux only (Oracle Linux, other distributions, or WSL2), in a conda environment from conda-forge.</p>
+<h2 id="index">Index</h2>
+<ul>
+<li><a href="#1-requirements">1. Requirements</a></li>
+<li><a href="#2-installation">2. Installation</a>
+<ul>
+<li><a href="#install-conda-once">Install Conda (Once)</a></li>
+<li><a href="#install-gqteamd">Install gqteaMD</a></li>
+<li><a href="#on-windows-use-wsl">On Windows: Use WSL</a></li>
+<li><a href="#updating-after-code-changes">Updating After Code Changes</a></li>
+<li><a href="#gaussian-setup">Gaussian Setup</a></li>
+<li><a href="#batch-jobs-on-a-cluster">Batch Jobs On A Cluster</a></li>
+</ul>
+</li>
+<li><a href="#3-packaging-gqteamd-for-students">3. Packaging gqteaMD For Students</a>
+<ul>
+<li><a href="#build-the-package">Build The Package</a></li>
+<li><a href="#what-to-give-students">What To Give Students</a></li>
+<li><a href="#student-installation">Student Installation</a></li>
+<li><a href="#student-quick-run-without-toml">Student Quick Run Without TOML</a></li>
+</ul>
+</li>
+<li><a href="#4-running-the-example">4. Running The Example</a></li>
+<li><a href="#5-easy-gaussian-run-from-a-folder-with-an-xyz-file">5. Easy Gaussian Run From A Folder With An XYZ File</a></li>
+<li><a href="#6-input-xyz-file">6. Input XYZ File</a></li>
+<li><a href="#7-configuration-file">7. Configuration File</a></li>
+<li><a href="#8-configuration-sections">8. Configuration Sections</a>
+<ul>
+<li><a href="#input"><code>[input]</code></a></li>
+<li><a href="#cell"><code>[cell]</code></a></li>
+<li><a href="#dynamics"><code>[dynamics]</code></a></li>
+<li><a href="#force_provider"><code>[force_provider]</code></a></li>
+<li><a href="#output"><code>[output]</code></a></li>
+<li><a href="#restart"><code>[restart]</code></a></li>
+<li><a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a></li>
+</ul>
+</li>
+<li><a href="#9-harmonic-force-provider">9. Harmonic Force Provider</a></li>
+<li><a href="#10-classical-force-provider">10. Classical Force Provider</a></li>
+<li><a href="#11-uff-force-provider">11. UFF Force Provider</a></li>
+<li><a href="#12-xtb-force-provider">12. xTB Force Provider</a></li>
+<li><a href="#13-important-xtbpbc-note">13. Important xTB/PBC Note</a></li>
+<li><a href="#14-gaussian-force-provider">14. Gaussian Force Provider</a></li>
+<li><a href="#15-important-gaussianpbc-note">15. Important Gaussian/PBC Note</a></li>
+<li><a href="#16-output-files">16. Output Files</a>
+<ul>
+<li><a href="#md-log">MD Log</a></li>
+<li><a href="#xyz-trajectory">XYZ Trajectory</a></li>
+<li><a href="#geometry-velocity-and-force-files">GEOMETRY, Velocity, And Force Files</a></li>
+<li><a href="#restart-file">Restart File</a></li>
+</ul>
+</li>
+<li><a href="#17-units">17. Units</a></li>
+<li><a href="#18-testing">18. Testing</a></li>
+<li><a href="#19-troubleshooting">19. Troubleshooting</a>
+<ul>
+<li><a href="#gqteamd-runs-only-on-linux"><code>gqteaMD runs only on Linux</code></a></li>
+<li><a href="#gqteamd-command-not-found"><code>gqteaMD: command not found</code></a></li>
+<li><a href="#gaussian-command-fails">Gaussian command fails</a></li>
+<li><a href="#xtb-fails">xTB fails</a></li>
+<li><a href="#no-built-in-atomic-mass-for-element"><code>No built-in atomic mass for element</code></a></li>
+<li><a href="#energy-jumps-in-gaussian-md">Energy jumps in Gaussian MD</a></li>
+</ul>
+</li>
+<li><a href="#20-current-limitations">20. Current Limitations</a></li>
+<li><a href="#21-recommended-first-workflow">21. Recommended First Workflow</a></li>
+</ul>
+<h2 id="1-requirements">1. Requirements</h2>
+<p>gqteaMD runs <strong>only on Linux</strong>:</p>
+<ul>
+<li>Oracle Linux 9, on a workstation or a cluster (the tested system);</li>
+<li>other x86-64 Linux distributions;</li>
+<li>Linux under WSL2 on Windows, for example the Oracle Linux 9 WSL distribution.</li>
+</ul>
+<p>On any other system <code>gqteaMD</code> stops at once with:</p>
+<pre><code class="language-text">gqteaMD: error: gqteaMD runs only on Linux (Oracle Linux, other Linux distributions, or Linux under WSL2); ...
+</code></pre>
+<p>All software except Gaussian comes from the conda-forge channel and is listed in
+two files of the project:</p>
+<ul>
+<li><code>environment.lock.txt</code>: the exact linux-64 packages the tests ran with. Use it
+to install gqteaMD.</li>
+<li><code>environment.yml</code>: the same packages with loose versions, for development
+(it creates the environment <code>gqteamd-dev</code>).</li>
+</ul>
+<p>The environment contains:</p>
+<pre><code class="language-text">python 3.12
+numpy
+cclib
+ase, xtb-python   (xTB through its Python API)
+xtb               (the xTB executable)
+pytest
+</code></pre>
+<p>Conda itself is needed once; <a href="https://github.com/conda-forge/miniforge">Miniforge</a>
+is recommended, and micromamba works the same way.</p>
+<p>Gaussian is licensed software and is not part of the environment. For Gaussian
+calculations, a Linux Gaussian (<code>g16</code>, <code>g09</code> or <code>g03</code>) must be installed and set
+up in the shell that runs gqteaMD (see <a href="#gaussian-setup">Gaussian Setup</a>).</p>
+<h2 id="2-installation">2. Installation</h2>
+<h3 id="install-conda-once">Install Conda (Once)</h3>
+<p>If <code>conda --version</code> already works (for example from a cluster module), skip
+this step. Otherwise install Miniforge in your home folder:</p>
+<pre><code class="language-bash">curl -L -O https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+bash Miniforge3-Linux-x86_64.sh
+</code></pre>
+<p>Accept the license, keep the default location (<code>~/miniforge3</code>), and let it
+initialize your shell. Open a new terminal afterwards.</p>
+<h3 id="install-gqteamd">Install gqteaMD</h3>
+<pre><code class="language-bash">git clone https://github.com/AdemirCamargo57/gqteaMD.git
+cd gqteaMD
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install -e . --no-deps
+gqteaMD --version
+</code></pre>
+<p><code>--no-deps</code> is deliberate: every dependency comes from conda, and pip installs
+only gqteaMD itself. <code>-e</code> (editable) means changes to the source files under
+<code>gqteaMD/</code> take effect the next time you run <code>gqteaMD</code>.</p>
+<p>Activate the environment in every new terminal (and in every batch job) before
+running gqteaMD:</p>
+<pre><code class="language-bash">conda activate gqteamd
+</code></pre>
+<p><code>gqteaMD --version</code> prints <code>gqteaMD &lt;version&gt;</code>, read from the installed package
+metadata in <code>pyproject.toml</code>.</p>
+<h3 id="on-windows-use-wsl">On Windows: Use WSL</h3>
+<p>gqteaMD does not run in Windows itself. Install WSL2 with a Linux distribution
+(for example Oracle Linux 9 from the Microsoft Store), open its terminal and
+follow the steps above <strong>inside WSL</strong>. Notes:</p>
+<ul>
+<li>Install Miniforge and the environment in the Linux home folder (<code>~</code>), never on
+a Windows drive.</li>
+<li>Windows drives are visible under <code>/mnt/c</code>, <code>/mnt/d</code>, ...: <code>C:\data\water.xyz</code>
+is <code>/mnt/c/data/water.xyz</code>. You can read inputs from there, but keep runs on
+the Linux disk, for example <code>~/gqteaMD-runs/&lt;name&gt;</code>: file access under
+<code>/mnt/c</code> is much slower, and Gaussian and xTB write many files.</li>
+<li>TOML files written by the Windows input builder (gqteaWinToga) can be used
+as they are; copy them with their XYZ file to the run folder.</li>
+</ul>
+<h3 id="updating-after-code-changes">Updating After Code Changes</h3>
+<p>With the editable install, edits to the Python files are picked up
+automatically. Reinstall only after changing <code>pyproject.toml</code> (the version,
+dependencies or the <code>gqteaMD</code> entry point):</p>
+<pre><code class="language-bash">conda activate gqteamd
+pip install -e . --no-deps
+</code></pre>
+<p>When <code>environment.lock.txt</code> changes (a new tested environment), recreate the
+environment:</p>
+<pre><code class="language-bash">conda env remove -n gqteamd
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install -e . --no-deps
+</code></pre>
+<p>Run the tests after any change (see <a href="#18-testing">18. Testing</a>).</p>
+<h3 id="gaussian-setup">Gaussian Setup</h3>
+<p>Gaussian must work from the same shell before gqteaMD can use it. With a local
+Gaussian 16 installed under <code>/usr/local/g16</code>:</p>
+<pre><code class="language-bash">export g16root=/usr/local
+source $g16root/g16/bsd/g16.profile
+which g16
+</code></pre>
+<p>Add those two lines to <code>~/.bashrc</code> to make them permanent. On a cluster, the
+site usually provides a module instead, for example <code>module load gaussian</code>.</p>
+<p>Then use the command name in the TOML file:</p>
+<pre><code class="language-toml">command = &quot;g16&quot;
+</code></pre>
+<p>or run directly from an XYZ file:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16
+</code></pre>
+<p><code>--gaussian-home /usr/local/g16</code> instead looks for <code>g16</code>, <code>g09</code> or <code>g03</code> in that
+folder.</p>
+<h3 id="batch-jobs-on-a-cluster">Batch Jobs On A Cluster</h3>
+<p>A batch job starts a fresh shell, so the job script must set up conda and
+Gaussian itself before calling gqteaMD. The lines below go after the
+scheduler's own directives (Slurm, PBS, ...):</p>
+<pre><code class="language-bash">source ~/miniforge3/etc/profile.d/conda.sh
+conda activate gqteamd
+source $g16root/g16/bsd/g16.profile     # or: module load gaussian
+export OMP_NUM_THREADS=1                # match nproc / omp_num_threads to the cores you requested
+cd ~/gqteaMD-runs/water
+gqteaMD run water.toml
+</code></pre>
+<h2 id="3-packaging-gqteamd-for-students">3. Packaging gqteaMD For Students</h2>
+<p>Students install the same tested environment from <code>environment.lock.txt</code> and a
+wheel of gqteaMD. They need Linux: on Windows, WSL2 with Miniforge installed
+inside it (see <a href="#on-windows-use-wsl">On Windows: Use WSL</a>).</p>
+<h3 id="build-the-package">Build The Package</h3>
+<p>In the project folder, with the environment active:</p>
+<pre><code class="language-bash">conda activate gqteamd
+pip wheel . --no-deps --no-build-isolation -w dist
+</code></pre>
+<p>This creates:</p>
+<pre><code class="language-text">dist/gqteamd-&lt;version&gt;-py3-none-any.whl
+</code></pre>
+<p>The wheel contains only gqteaMD; all other packages come from the lock file.</p>
+<h3 id="what-to-give-students">What To Give Students</h3>
+<p>For a class distribution, make a zip file containing:</p>
+<pre><code class="language-text">gqteamd-&lt;version&gt;-py3-none-any.whl
+environment.lock.txt
+examples/water.xyz
+examples/methane.xyz
+examples/uff_water.toml
+examples/uff_methane.toml
+examples/xtb_water.toml
+README.md
+USER_MANUAL.md
+</code></pre>
+<p>You can also include additional example XYZ and TOML files for different
+molecules or methods.</p>
+<p>Gaussian is not included. Students who run Gaussian need their own licensed
+Linux Gaussian, set up as in <a href="#gaussian-setup">Gaussian Setup</a>. xTB is
+included in the environment.</p>
+<h3 id="student-installation">Student Installation</h3>
+<p>In a Linux (or WSL) terminal, in the folder with the unzipped files:</p>
+<pre><code class="language-bash">conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install --no-deps gqteamd-&lt;version&gt;-py3-none-any.whl
+gqteaMD --version
+</code></pre>
+<p>Then run an example:</p>
+<pre><code class="language-bash">cd examples
+gqteaMD run uff_water.toml
+</code></pre>
+<h3 id="student-quick-run-without-toml">Student Quick Run Without TOML</h3>
+<p>Students can also run directly from an XYZ file, for example with xTB:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider xtb
+</code></pre>
+<p>or with Gaussian:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-command g16
+</code></pre>
+<p>This runs a 10 fs simulation using a 0.5 fs timestep.</p>
+<h2 id="4-running-the-example">4. Running The Example</h2>
+<p>The project includes a small harmonic-force example:</p>
+<pre><code class="language-bash">gqteaMD run examples/harmonic.toml
+</code></pre>
+<p>This creates:</p>
+<pre><code class="language-text">examples/harmonic_md.log
+examples/harmonic_traj.xyz
+</code></pre>
+<p>The log contains energies and temperature. The trajectory is an XYZ file with one frame per saved MD step.</p>
+<h2 id="5-easy-gaussian-run-from-a-folder-with-an-xyz-file">5. Easy Gaussian Run From A Folder With An XYZ File</h2>
+<p>You can now run directly from an XYZ file without writing a TOML file first.</p>
+<p>Suppose you are working in:</p>
+<pre><code class="language-text">~/gqteaMD-runs/water
+</code></pre>
+<p>and this folder contains:</p>
+<pre><code class="language-text">water.xyz
+</code></pre>
+<p>If Gaussian 16 is installed in:</p>
+<pre><code class="language-text">/usr/local/g16
+</code></pre>
+<p>run:</p>
+<pre><code class="language-bash">cd ~/gqteaMD-runs/water
+gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16
+</code></pre>
+<p>This means:</p>
+<ul>
+<li><code>water.xyz</code>: starting geometry.</li>
+<li><code>--time-fs 10</code>: total MD simulation time is 10 femtoseconds.</li>
+<li><code>--dt-fs 0.5</code>: each MD step is 0.5 femtoseconds.</li>
+<li><code>--gaussian-home /usr/local/g16</code>: the folder where gqteaMD looks for <code>g16</code>,
+<code>g09</code> or <code>g03</code>. When <code>g16</code> is already on <code>PATH</code> (see
+<a href="#gaussian-setup">Gaussian Setup</a>), <code>--gaussian-command g16</code> does the same.</li>
+</ul>
+<p>Because:</p>
+<pre><code class="language-text">10 fs / 0.5 fs = 20 steps
+</code></pre>
+<p>gqteaMD runs 20 integration steps. If you prefer to give the maximum number of
+steps directly, use <code>--steps</code>:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --steps 20 --dt-fs 0.5 --gaussian-home C:\G09
+</code></pre>
+<p>Default output files are written in the same folder as <code>water.xyz</code>:</p>
+<pre><code class="language-text">TRAJEC.xyz
+water_gqteaMD.log
+GEOMETRY
+gaussian_steps/
+</code></pre>
+<p>The default Gaussian route is:</p>
+<pre><code class="language-text"># B3LYP/6-31G(d) SCF=Tight
+</code></pre>
+<p>gqteaMD automatically adds <code>Force</code> and <code>NoSymm</code> if they are missing. To choose a
+different Gaussian route, pass <code>--route</code>:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16 --route &quot;# HF/3-21G SCF=Tight&quot;
+</code></pre>
+<p>By default, direct XYZ runs use a cubic 20 angstrom cell. To change it:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --gaussian-home /usr/local/g16 --cell 30 30 30
+</code></pre>
+<p>For a quick test without Gaussian, use the harmonic provider:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider harmonic
+</code></pre>
+<p>To start a direct XYZ run with thermal velocities instead of starting from
+rest, add <code>--temperature</code> in kelvin. Use <code>--seed</code> for reproducible velocities:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff --temperature 300 --seed 12345
+</code></pre>
+<p>gqteaMD draws Maxwell-Boltzmann velocities at the requested temperature, removes
+the net center-of-mass drift, and rescales so the reported initial temperature
+matches the requested value.</p>
+<p>For a small UFF run without Gaussian or a TOML file, use:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
+</code></pre>
+<h2 id="6-input-xyz-file">6. Input XYZ File</h2>
+<p>The initial geometry is read from an XYZ file.</p>
+<p>Example:</p>
+<pre><code class="language-xyz">3
+water
+O 0.00000000 0.00000000 0.00000000
+H 0.95720000 0.00000000 0.00000000
+H -0.23998720 0.92662721 0.00000000
+</code></pre>
+<p>Format:</p>
+<pre><code class="language-text">number_of_atoms
+comment line
+ElementSymbol x y z
+ElementSymbol x y z
+...
+</code></pre>
+<p>Coordinates are interpreted as angstrom.</p>
+<p>The XYZ file does not define the simulation cell. For direct XYZ runs, use
+<code>--box-size</code> or <code>--cell</code>. For TOML runs, the cell is defined in the TOML
+configuration file.</p>
+<h2 id="7-configuration-file">7. Configuration File</h2>
+<p>gqteaMD simulations are controlled by a TOML file.</p>
+<p>Minimal example:</p>
+<pre><code class="language-toml">[input]
+xyz = &quot;water.xyz&quot;
+
+[cell]
+a = 20.0
+b = 20.0
+c = 20.0
+
+[dynamics]
+timestep_fs = 0.25
+steps = 10
+
+[force_provider]
+type = &quot;harmonic&quot;
+k_ev_per_angstrom2 = 0.1
+
+[output]
+trajectory = &quot;harmonic_traj.xyz&quot;
+log = &quot;harmonic_md.log&quot;
+log_interval = 1
+
+[restart]
+path = &quot;RESTART&quot;
+interval = 5
+resume_from_RESTART = false
+resume_from_GEOMETRY = false
+</code></pre>
+<p>Run it with:</p>
+<pre><code class="language-bash">gqteaMD run path/to/config.toml
+</code></pre>
+<p>Paths inside the configuration file are interpreted relative to the location of the configuration file.</p>
+<h2 id="8-configuration-sections">8. Configuration Sections</h2>
+<h3 id="input"><code>[input]</code></h3>
+<pre><code class="language-toml">[input]
+xyz = &quot;initial.xyz&quot;
+</code></pre>
+<p>Required fields:</p>
+<ul>
+<li><code>xyz</code>: path to the starting XYZ geometry.</li>
+</ul>
+<h3 id="cell"><code>[cell]</code></h3>
+<pre><code class="language-toml">[cell]
+a = 20.0
+b = 20.0
+c = 20.0
+</code></pre>
+<p>Required fields:</p>
+<ul>
+<li><code>a</code>: box length along x in angstrom.</li>
+<li><code>b</code>: box length along y in angstrom.</li>
+<li><code>c</code>: box length along z in angstrom.</li>
+</ul>
+<p>The current version assumes:</p>
+<pre><code class="language-text">alpha = beta = gamma = 90 degrees
+</code></pre>
+<p>That means the simulation cell is orthorhombic.</p>
+<h3 id="dynamics"><code>[dynamics]</code></h3>
+<pre><code class="language-toml">[dynamics]
+timestep_fs = 0.5
+steps = 100
+temperature_K = 300.0
+seed = 12345
+remove_com_motion = true
+thermostat = &quot;bussi&quot;
+thermostat_tau_fs = 100.0
+</code></pre>
+<p>Required fields:</p>
+<ul>
+<li><code>timestep_fs</code>: MD timestep in femtoseconds.</li>
+<li><code>steps</code>: number of MD integration steps.</li>
+</ul>
+<p>Optional fields:</p>
+<ul>
+<li><code>temperature_K</code>: when set, gqteaMD draws initial atomic velocities from a
+Maxwell-Boltzmann distribution at this temperature. The velocities are
+rescaled so the reported initial temperature matches <code>temperature_K</code> exactly.
+This field is ignored when an explicit <code>velocities</code> block is present or when
+the run resumes from a restart file, because those already provide velocities.
+<code>temperature_K</code> is also the target temperature when a thermostat is enabled.</li>
+<li><code>seed</code>: optional integer random seed for reproducible velocity generation and
+thermostat noise. Using the same seed and geometry reproduces the same run.</li>
+<li><code>remove_com_motion</code>: when <code>true</code> (the default), the net center-of-mass drift
+is removed from the generated velocities so the system has zero total
+momentum.</li>
+<li><code>thermostat</code>: optional temperature-control method. <code>&quot;none&quot;</code> (the default)
+runs constant-energy NVE dynamics. <code>&quot;bussi&quot;</code> enables the
+Bussi-Donadio-Parrinello stochastic velocity-rescaling (CSVR) thermostat for
+canonical NVT sampling. A thermostat requires <code>temperature_K</code>.</li>
+<li><code>thermostat_tau_fs</code>: thermostat relaxation time in femtoseconds. Larger values
+couple to the heat bath more weakly. The default is <code>100.0</code>.</li>
+</ul>
+<p>gqteaMD integrates with velocity Verlet. Without a thermostat the dynamics are
+NVE (constant energy), and the center-of-mass motion removed at initialization
+stays removed throughout the run. With the Bussi thermostat the dynamics sample
+the canonical (NVT) ensemble at <code>temperature_K</code>. Barostats are a planned
+extension point and are not implemented yet.</p>
+<p>See <a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a>
+for details.</p>
+<h3 id="force_provider"><code>[force_provider]</code></h3>
+<p>This section selects how forces are computed.</p>
+<p>Five force providers are currently available:</p>
+<pre><code class="language-text">classical
+harmonic
+uff
+xtb
+gaussian
+</code></pre>
+<h3 id="output"><code>[output]</code></h3>
+<pre><code class="language-toml">[output]
+trajectory = &quot;TRAJEC.xyz&quot;
+log = &quot;initial_gqteaMD.log&quot;
+log_interval = 1
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>trajectory</code>: output XYZ trajectory path. Default: <code>&quot;TRAJEC.xyz&quot;</code>.</li>
+<li><code>log</code>: whitespace-separated MD log path. By default, gqteaMD uses
+<code>&lt;xyzname&gt;_gqteaMD.log</code>, where <code>&lt;xyzname&gt;</code> is the stem of the input XYZ file.</li>
+<li><code>log_interval</code>: write output every N steps.</li>
+<li><code>wrap_trajectory</code>: when <code>true</code>, trajectory frames store positions wrapped into
+the simulation cell so every atom stays inside the box. When <code>false</code> (the
+default), positions are written as continuous unwrapped coordinates, which is
+better for diffusion analysis but lets molecules drift outside the drawn cell.
+Wrapping is per-atom, so a molecule straddling a cell face is split across
+opposite sides.</li>
+</ul>
+<p>Trajectory and log files are appended if they already exist.</p>
+<p>The MD log automatically includes <code>CPU_s</code> in the seventh column. This is
+the elapsed time, in seconds, spent calculating the force and integration work
+for the logged step. There is no separate configuration option for this field;
+enable logging with <code>log</code>, and control how often timing rows are written with
+<code>log_interval</code>.</p>
+<p>Each trajectory atom line contains seven columns: symbol, x, y, z, vx, vy, vz.
+gqteaMD also rewrites <code>GEOMETRY</code> at every calculation step. Each <code>GEOMETRY</code>
+atom line contains ten columns: symbol, x, y, z, vx, vy, vz, Fx, Fy, Fz.</p>
+<h3 id="restart"><code>[restart]</code></h3>
+<p>This optional section controls restart file writing and resume behavior.</p>
+<pre><code class="language-toml">[restart]
+path = &quot;RESTART&quot;
+interval = 10
+resume_from_RESTART = false
+resume_from_GEOMETRY = false
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>path</code>: restart file path. The recommended name is <code>&quot;RESTART&quot;</code>.</li>
+<li><code>interval</code>: save a copy of the restart file every N MD steps.</li>
+<li><code>resume_from_RESTART</code>: when <code>true</code>, start from the restart file instead of
+from the <code>[input]</code> XYZ file.</li>
+<li><code>resume_from_GEOMETRY</code>: when <code>true</code>, read positions, velocities, and forces
+from <code>GEOMETRY</code>, and read potential and total energy from <code>RESTART</code>.</li>
+</ul>
+<p>The restart file stores:</p>
+<ul>
+<li>atom symbols and masses</li>
+<li>cell lengths and periodic flags</li>
+<li>positions</li>
+<li>velocities</li>
+<li>forces</li>
+<li>image flags</li>
+<li>potential energy</li>
+<li>total energy</li>
+<li>step number</li>
+<li>simulation time</li>
+</ul>
+<p>When a run is resumed, <code>steps</code> in <code>[dynamics]</code> means the number of additional
+steps to run after loading the restart state.</p>
+<h3 id="thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</h3>
+<p>By default gqteaMD runs constant-energy NVE dynamics: the total energy is
+conserved and the temperature is free to drift. To hold the temperature near a
+target value and sample the canonical (NVT) ensemble, enable a thermostat in the
+<code>[dynamics]</code> section.</p>
+<p>The available thermostat is the Bussi-Donadio-Parrinello stochastic
+velocity-rescaling thermostat (CSVR), described in Bussi, Donadio, and
+Parrinello, J. Chem. Phys. 126, 014101 (2007). Each step it rescales all
+velocities by a single stochastic factor so the kinetic energy relaxes toward
+the target while reproducing the correct canonical fluctuations.</p>
+<pre><code class="language-toml">[dynamics]
+timestep_fs = 0.5
+steps = 1000
+temperature_K = 300.0
+thermostat = &quot;bussi&quot;
+thermostat_tau_fs = 100.0
+seed = 12345
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>thermostat</code>: <code>&quot;none&quot;</code> (default, NVE) or <code>&quot;bussi&quot;</code> (NVT). A thermostat
+requires <code>temperature_K</code>, which is used as the target temperature.</li>
+<li><code>thermostat_tau_fs</code>: relaxation time in femtoseconds. Smaller values couple
+more strongly to the heat bath and equilibrate faster but perturb the
+dynamics more; larger values are gentler. A common choice is many times the
+timestep, for example <code>50</code>-<code>200</code> fs. The default is <code>100.0</code>.</li>
+<li><code>seed</code>: shared with velocity initialization. Setting it makes both the initial
+velocities and the thermostat noise reproducible.</li>
+</ul>
+<p>Notes:</p>
+<ul>
+<li>Because the thermostat exchanges energy with a virtual heat bath, the
+<code>total_eV</code> column in the log is no longer conserved under NVT. That is
+expected: the thermostat is doing work on the system to control temperature.</li>
+<li>The thermostat rescales every velocity by the same factor, so a system that
+started with zero center-of-mass momentum keeps it.</li>
+<li>The reported temperature uses <code>3N - 3</code> degrees of freedom, the same
+convention used to define the thermostat target.</li>
+</ul>
+<p>Direct XYZ runs enable the same thermostat with command-line flags:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
+</code></pre>
+<h2 id="9-harmonic-force-provider">9. Harmonic Force Provider</h2>
+<p>The harmonic force provider is mainly for testing the program without Gaussian.</p>
+<p>Example:</p>
+<pre><code class="language-toml">[force_provider]
+type = &quot;harmonic&quot;
+k_ev_per_angstrom2 = 0.1
+</code></pre>
+<p>It applies an independent harmonic potential to each atom:</p>
+<pre><code class="language-text">E = 1/2 k r^2
+F = -k r
+</code></pre>
+<p>The force constant <code>k_ev_per_angstrom2</code> is in eV/angstrom^2.</p>
+<h2 id="10-classical-force-provider">10. Classical Force Provider</h2>
+<p>The classical force provider is a simple classical molecular dynamics
+implementation in gqteaMD. This version supports:</p>
+<ul>
+<li>harmonic bond stretching</li>
+<li>Lennard-Jones nonbonded interactions</li>
+<li>minimum-image distances in the orthorhombic simulation cell</li>
+<li>optional exclusion of directly bonded atom pairs from Lennard-Jones</li>
+</ul>
+<p>It does not include standard force-field topology reading, angle bending,
+dihedral torsions, Coulomb electrostatics, constraints, or full molecular
+mechanics force-field support.</p>
+<p>Example:</p>
+<pre><code class="language-toml">[force_provider]
+type = &quot;classical&quot;
+cutoff_angstrom = 10.0
+exclude_bonded = true
+bonds = [
+  { atoms = [0, 1], k_ev_per_angstrom2 = 45.0, r0_angstrom = 0.9572 },
+  { atoms = [0, 2], k_ev_per_angstrom2 = 45.0, r0_angstrom = 0.9572 },
+]
+
+[force_provider.lennard_jones.O]
+epsilon_ev = 0.0067
+sigma_angstrom = 3.1507
+
+[force_provider.lennard_jones.H]
+epsilon_ev = 0.0
+sigma_angstrom = 1.0
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>type</code>: must be <code>&quot;classical&quot;</code>.</li>
+<li><code>atom_types</code>: optional list of atom types. If omitted, gqteaMD uses the XYZ
+element symbols as atom types.</li>
+<li><code>bonds</code>: harmonic bonds. Atom indices are zero-based, so the first atom is
+atom <code>0</code>.</li>
+<li><code>k_ev_per_angstrom2</code>: bond force constant in eV/angstrom^2.</li>
+<li><code>r0_angstrom</code>: equilibrium bond distance in angstrom.</li>
+<li><code>lennard_jones</code>: Lennard-Jones parameters by atom type.</li>
+<li><code>epsilon_ev</code>: Lennard-Jones well depth in eV.</li>
+<li><code>sigma_angstrom</code>: Lennard-Jones sigma in angstrom.</li>
+<li><code>cutoff_angstrom</code>: optional nonbonded cutoff in angstrom. It may be at most
+half the shortest periodic cell length (the minimum-image limit); a longer
+cutoff stops the run with an error, because interactions with further
+periodic images would be missed silently.</li>
+<li><code>exclude_bonded</code>: when <code>true</code>, directly bonded atom pairs are skipped in the
+Lennard-Jones calculation.</li>
+</ul>
+<p>Run the included classical example with:</p>
+<pre><code class="language-bash">gqteaMD run examples/classical_water.toml
+</code></pre>
+<h2 id="11-uff-force-provider">11. UFF Force Provider</h2>
+<p>The UFF provider is a first implementation of the Universal Force Field for
+small teaching systems. It does not need external force-field files. It reads
+the XYZ coordinates, detects bonds from covalent radii, assigns simple UFF atom
+types, builds a reusable topology, and computes:</p>
+<ul>
+<li>harmonic bond stretching</li>
+<li>harmonic angle bending</li>
+<li>Lennard-Jones nonbonded interactions</li>
+<li>exclusion of directly bonded pairs and angle-neighbor pairs from
+Lennard-Jones interactions</li>
+</ul>
+<p>The UFF topology now stores additional derived information for future force
+terms:</p>
+<ul>
+<li>bond orders, either inferred from the starting geometry or supplied in TOML</li>
+<li>torsion lists generated from four-atom bonded paths</li>
+<li>inversion lists generated for three-coordinate central atoms</li>
+<li>optional per-atom charges from the TOML file</li>
+<li>precomputed nonbonded exclusion pairs and 1-4 pairs</li>
+</ul>
+<p>In the current force evaluation, UFF uses bond-order and electronegativity
+corrections for bond equilibrium distances, analytic harmonic angle forces,
+cosine torsion terms for supported sp2/sp3 central bonds, harmonic
+out-of-plane inversion terms for supported three-coordinate centers,
+Lennard-Jones nonbonded interactions, and optional fixed-charge Coulomb
+electrostatics. Charges are explicit per-atom values in units of elementary
+charge.</p>
+<p>The first UFF milestone supports these elements:</p>
+<pre><code class="language-text">H C N O F P S Cl Br I
+</code></pre>
+<p>Example:</p>
+<pre><code class="language-toml">[force_provider]
+type = &quot;uff&quot;
+bond_detection_scale = 1.2
+cutoff_angstrom = 10.0
+# Optional explicit atom types, one for each atom in the XYZ file.
+atom_types = [&quot;O_3&quot;, &quot;H_&quot;, &quot;H_&quot;]
+# Optional per-atom charges, stored for future electrostatics support.
+charges = [-0.834, 0.417, 0.417]
+# Fixed-charge Coulomb electrostatics. If omitted, electrostatics turns on
+# automatically when charges are provided.
+electrostatics = true
+# Nonbonded exclusions: &quot;exclude_12_13&quot; (default), &quot;exclude_12&quot;, or &quot;none&quot;.
+nonbonded_exclusions = &quot;exclude_12_13&quot;
+# Scale 1-4 nonbonded pairs generated from torsions.
+lj_14_scale = 1.0
+electrostatic_14_scale = 1.0
+# Lennard-Jones cutoff mode: &quot;plain&quot; or energy-shifted &quot;shift&quot;.
+lj_cutoff_mode = &quot;plain&quot;
+# Use a Verlet neighbor list for cutoff nonbonded interactions.
+use_neighbor_list = true
+neighbor_skin_angstrom = 2.0
+# Optional explicit bond orders. If omitted, gqteaMD infers simple orders
+# from the starting geometry and UFF atom types.
+bond_orders = [
+  { atoms = [0, 1], order = 1.0 },
+  { atoms = [0, 2], order = 1.0 },
+]
+
+# Optional explicit topology. When bonds are provided, they replace automatic
+# bond detection. If angles, torsions, or inversions are omitted, they are
+# generated from the selected bond graph. If any of those lists are present,
+# the provided list is used exactly, including an empty list.
+bonds = [
+  { atoms = [0, 1], order = 1.0 },
+  { atoms = [0, 2], order = 1.0 },
+]
+angles = [
+  { atoms = [1, 0, 2] },
+]
+torsions = []
+inversions = []
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>type</code>: must be <code>&quot;uff&quot;</code>.</li>
+<li><code>bond_detection_scale</code>: multiplier applied to covalent radii when detecting
+bonds from the initial XYZ geometry. The default is <code>1.2</code>.</li>
+<li><code>cutoff_angstrom</code>: optional nonbonded cutoff in angstrom, at most half the
+shortest periodic cell length (a longer one stops the run with an error).
+The neighbor-list skin does not count toward this limit.</li>
+<li><code>atom_types</code>: optional explicit UFF atom type list. If omitted, gqteaMD
+assigns simple atom types automatically.</li>
+<li><code>charges</code>: optional per-atom charge list in elementary charge units. The
+list length must match the number of atoms.</li>
+<li><code>electrostatics</code>: optional boolean. If omitted, electrostatics is enabled
+when <code>charges</code> are provided and disabled when they are not. When enabled,
+gqteaMD computes pairwise fixed-charge Coulomb energy and forces using the
+same cutoff and exclusion policy as the Lennard-Jones term.</li>
+<li><code>nonbonded_exclusions</code>: controls excluded nonbonded pairs. <code>&quot;exclude_12_13&quot;</code>
+excludes directly bonded pairs and angle-neighbor pairs, matching the
+original UFF behavior. <code>&quot;exclude_12&quot;</code> excludes only directly bonded pairs.
+<code>&quot;none&quot;</code> applies nonbonded interactions to every pair.</li>
+<li><code>lj_14_scale</code>: scale factor for Lennard-Jones interactions between 1-4
+pairs generated from torsions. The default is <code>1.0</code>.</li>
+<li><code>electrostatic_14_scale</code>: scale factor for Coulomb interactions between 1-4
+pairs generated from torsions. The default is <code>1.0</code>.</li>
+<li><code>lj_cutoff_mode</code>: <code>&quot;plain&quot;</code> uses a direct LJ cutoff. <code>&quot;shift&quot;</code> subtracts the
+LJ energy at the cutoff so the pair energy is zero at <code>cutoff_angstrom</code>.</li>
+<li><code>use_neighbor_list</code>: when <code>true</code>, gqteaMD uses a cached Verlet neighbor list
+for UFF Lennard-Jones and Coulomb pairs whenever <code>cutoff_angstrom</code> is set.
+If no cutoff is set, gqteaMD uses the all-pairs loop.</li>
+<li><code>neighbor_skin_angstrom</code>: extra distance added to the cutoff when building
+the neighbor list. The list is rebuilt after any atom moves more than half
+this skin distance from the last neighbor-list build position.</li>
+<li><code>bond_orders</code>: optional list of bond-order overrides. Each entry uses
+zero-based <code>atoms = [i, j]</code> and a positive <code>order</code>, for example <code>1.0</code>,
+<code>1.5</code>, <code>2.0</code>, or <code>3.0</code>. If omitted, gqteaMD infers simple bond orders from
+the starting geometry.</li>
+<li><code>bonds</code>: optional explicit bond list. Each entry uses zero-based
+<code>atoms = [i, j]</code>; it may also include <code>order</code>, which is equivalent to adding
+the same pair to <code>bond_orders</code>. When <code>bonds</code> is present, gqteaMD does not use
+radius-based bond detection.</li>
+<li><code>angles</code>: optional explicit angle list with <code>atoms = [i, j, k]</code>, where <code>j</code>
+is the central atom. If present, this list replaces generated angles.</li>
+<li><code>torsions</code>: optional explicit torsion list with <code>atoms = [i, j, k, l]</code>. If
+present, this list replaces generated torsions.</li>
+<li><code>inversions</code>: optional explicit inversion list with
+<code>atoms = [center, i, j, k]</code>. If present, this list replaces generated
+inversions.</li>
+</ul>
+<p>The current automatic UFF typing uses the detected bond graph. It is more
+structured than the original degree-only version, but it remains a simple
+typing scaffold. For chemically sensitive cases, provide explicit
+<code>atom_types</code>.</p>
+<p>Topology control can be partial. For example, you may provide only <code>bonds</code> and
+let gqteaMD generate angles, torsions, and inversions from those bonds. If you
+provide <code>angles = []</code>, the angle list is intentionally empty and no angle
+terms are generated. Explicit angles, torsions, and inversions must be
+consistent with the selected bond graph, or gqteaMD raises an input error.</p>
+<p>Current torsion and inversion support is intentionally conservative. Torsions
+are generated from four-atom bonded paths and are active for supported sp3-sp3,
+sp2-sp2, and selected sp2-sp3 central bonds. Inversions are generated for
+three-coordinate centers and are active for supported C, N, and P centers.
+Torsion and inversion forces are evaluated by local central finite
+differences, while angle forces are analytic.</p>
+<p>Run the included UFF examples with:</p>
+<pre><code class="language-bash">gqteaMD run examples/uff_water.toml
+gqteaMD run examples/uff_methane.toml
+gqteaMD run examples/uff_water_charged.toml
+gqteaMD run examples/uff_ethene_explicit_topology.toml
+</code></pre>
+<p>The additional UFF examples demonstrate:</p>
+<ul>
+<li><code>examples/uff_water_charged.toml</code>: explicit atom types, fixed charges,
+Coulomb electrostatics, shifted Lennard-Jones cutoff, and neighbor lists.</li>
+<li><code>examples/uff_ethene_explicit_topology.toml</code>: explicit bonds, bond orders,
+angles, torsions, and inversions.</li>
+</ul>
+<p>You can also run UFF directly from an XYZ file:</p>
+<pre><code class="language-bash">gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
+</code></pre>
+<p>The current electrostatics implementation is a simple direct pairwise Coulomb
+term. It does not include Ewald/PME summation, dielectric screening,
+charge-equilibration, or long-range tail corrections.</p>
+<p>For cutoff nonbonded calculations, the UFF provider caches candidate pairs in a
+Verlet neighbor list. This improves scaling for larger systems because
+Lennard-Jones and Coulomb loops no longer need to inspect every atom pair at
+every force call. The reported metadata includes <code>neighbor_pair_count</code> and
+<code>neighbor_list_rebuilds</code>, which can help diagnose whether the skin distance is
+too small for the chosen timestep.</p>
+<p>This UFF implementation still does not include full aromatic or ring typing,
+full periodic-table atom typing, or charge equilibration. Those features are
+planned later.</p>
+<p>Reference implementations and parameter sources used while extending UFF:</p>
+<ul>
+<li>CP2K/deMon UFF table:
+<code>https://sources.debian.org/src/cp2k/8.1-9/data/DFTB/uff_table/</code></li>
+<li>OpenMD UFF source:
+<code>https://openmd.org/wp-content/docs/code/_u_f_f_8hpp_source.html</code></li>
+<li>RDKit UFF utilities:
+<code>https://www.rdkit.org/docs/cppapi/namespaceForceFields_1_1UFF_1_1Utils.html</code></li>
+</ul>
+<h2 id="12-xtb-force-provider">12. xTB Force Provider</h2>
+<p>The xTB force provider computes a GFN-xTB (or GFN-FF) single point at every
+force evaluation. Everything it needs is in the conda environment (<code>xtb</code>,
+<code>xtb-python</code> and <code>ase</code> from conda-forge), and it can call xTB in two ways:</p>
+<ul>
+<li><strong>xtb-python (default, no <code>command</code>)</strong>: gqteaMD builds an ASE <code>Atoms</code> object,
+attaches the xtb-python ASE calculator, and reads the potential energy and
+Cartesian forces. ASE/xTB energies are in eV and forces in eV/angstrom, so no
+unit conversion is needed.</li>
+<li><strong>xtb executable (<code>command</code> set)</strong>: gqteaMD writes an XYZ file per step, runs
+<code>xtb &lt;file&gt; --grad</code>, and reads the gradient file it writes. Every step runs
+in its own folder under <code>workdir</code> (default <code>xtb_steps</code>), with <code>xtb.stdout</code>
+and <code>xtb.stderr</code> kept for inspection.</li>
+</ul>
+<p>Both modes give the same energies and forces (the test suite checks this).</p>
+<p><strong>Known xTB issue (xtb 6.7.1).</strong> The environment has xtb 6.7.1, because the
+conda-forge xtb-python package requires a version below 6.8. That xtb returns
+wrong GFN2-xTB (and, less so, GFN1-xTB) forces when two atoms lie <em>exactly</em>
+along a Cartesian axis, for example a bond along x with both atoms at y = z = 0;
+GFN-FF is not affected, and xtb 6.8.0 fixes it. In dynamics the atoms leave such
+an alignment after the first step, so at most the first step's forces are off,
+but a hand-built or symmetry-oriented starting geometry can hit it. To be safe,
+start from a geometry without exactly axis-aligned atom pairs (an xTB-optimized
+geometry, or one with its coordinates perturbed by about 0.001 angstrom).</p>
+<p>Example:</p>
+<pre><code class="language-toml">[force_provider]
+type = &quot;xtb&quot;
+# Omit `command` to use xtb-python; &quot;xtb&quot; runs the executable of the conda environment.
+command = &quot;xtb&quot;
+method = &quot;GFN2-xTB&quot;
+charge = 0
+multiplicity = 1
+accuracy = 1.0
+electronic_temperature = 300.0
+max_iterations = 250
+omp_num_threads = 1
+solvent = &quot;none&quot;
+cache_api = true
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>type</code>: must be <code>&quot;xtb&quot;</code>.</li>
+<li><code>command</code>: optional xTB executable. <code>&quot;xtb&quot;</code> uses the one on <code>PATH</code> (the
+conda environment's); a full path selects another build. When present,
+gqteaMD runs the executable instead of xtb-python.</li>
+<li><code>workdir</code>: folder for the per-step executable runs. The default is
+<code>&quot;xtb_steps&quot;</code>. Used only with <code>command</code>.</li>
+<li><code>method</code>: xTB method name: <code>&quot;GFN2-xTB&quot;</code> (default), <code>&quot;GFN1-xTB&quot;</code>,
+<code>&quot;GFN0-xTB&quot;</code> or <code>&quot;GFN-FF&quot;</code>. GFN0-xTB needs the executable (<code>command</code>):
+xtb-python 22.1 cannot set it up. gqteaMD points <code>XTBPATH</code> at the conda
+environment's xtb parameter files when it is not set, which GFN0-xTB needs.</li>
+<li><code>charge</code>: total molecular charge (<code>--chrg</code> for the executable; initial
+charges on the ASE <code>Atoms</code> object for xtb-python).</li>
+<li><code>multiplicity</code>: spin multiplicity. gqteaMD maps this to an unpaired-electron
+count of <code>multiplicity - 1</code> (<code>--uhf</code> for the executable).</li>
+<li><code>accuracy</code>: numerical xTB accuracy setting. The default is <code>1.0</code>.</li>
+<li><code>electronic_temperature</code>: electronic temperature in K. The default is
+<code>300.0</code>.</li>
+<li><code>max_iterations</code>: maximum self-consistent iterations. The default is <code>250</code>.
+Used by xtb-python only.</li>
+<li><code>omp_num_threads</code>: when set, gqteaMD sets <code>OMP_NUM_THREADS</code> and
+<code>MKL_NUM_THREADS</code> to this positive integer before calling xtb-python or
+launching the xTB executable. This makes the setting effective for xTB builds
+linked against Intel MKL as well as OpenMP-controlled regions.</li>
+<li><code>solvent</code>: GBSA implicit solvent name, for example <code>&quot;water&quot;</code> (<code>--gbsa</code> for the
+executable). The default is <code>&quot;none&quot;</code>.</li>
+<li><code>cache_api</code>: when <code>true</code>, ask xtb-python to reuse API objects where possible.
+Used by xtb-python only.</li>
+<li><code>use_unwrapped_positions</code>: when <code>true</code>, pass continuous unwrapped
+coordinates reconstructed from gqteaMD image flags. The default is <code>true</code>.</li>
+</ul>
+<p>Run the included xTB example with:</p>
+<pre><code class="language-bash">gqteaMD run examples/xtb_water.toml
+</code></pre>
+<p>You can also run xTB directly from an XYZ file:</p>
+<pre><code class="language-bash">gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider xtb --xtb-method GFN2-xTB
+</code></pre>
+<p>The direct XYZ xTB mode also uses <code>--charge</code> and <code>--multiplicity</code>.</p>
+<h2 id="13-important-xtbpbc-note">13. Important xTB/PBC Note</h2>
+<p>gqteaMD has periodic boundary handling for the MD coordinates, but xTB always
+treats the system as an <strong>isolated molecule (or cluster)</strong>, in both modes. The
+MD box is not passed to xTB as a periodic cell.</p>
+<p>This means:</p>
+<ul>
+<li>gqteaMD wraps atoms inside the orthorhombic box.</li>
+<li>xTB receives the atomic coordinates for the current molecular structure, with
+no periodic boundary conditions.</li>
+<li>By default, gqteaMD sends unwrapped coordinates to avoid breaking molecules
+across a periodic boundary.</li>
+<li>A condensed-phase (periodic) xTB simulation is not supported: xtb-python
+cannot run periodic GFN2-xTB or GFN-FF.</li>
+<li>You should validate the chosen xTB method for the chemistry and system size
+you want to simulate.</li>
+</ul>
+<h2 id="14-gaussian-force-provider">14. Gaussian Force Provider</h2>
+<p>The Gaussian force provider writes a Gaussian input file, runs Gaussian, reads the output, and extracts energy and forces.</p>
+<p>Example:</p>
+<pre><code class="language-toml">[force_provider]
+type = &quot;gaussian&quot;
+command = &quot;g16&quot;
+route = &quot;# B3LYP/6-31G(d) Force NoSymm SCF=Tight&quot;
+charge = 0
+multiplicity = 1
+nproc = 4
+workdir = &quot;gaussian_steps&quot;
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li><code>type</code>: must be <code>&quot;gaussian&quot;</code>.</li>
+<li><code>command</code>: Gaussian executable command.</li>
+<li><code>route</code>: Gaussian route section.</li>
+<li><code>charge</code>: molecular charge.</li>
+<li><code>multiplicity</code>: spin multiplicity.</li>
+<li><code>nproc</code>: optional number of shared-memory processes for Gaussian. When set,
+gqteaMD writes <code>%nprocshared=&lt;nproc&gt;</code> into each Gaussian input file.</li>
+<li><code>workdir</code>: folder where Gaussian input/output files are written.</li>
+<li><code>chk</code>: optional checkpoint file name. When omitted, each step writes its own
+checkpoint, <code>step_NNNNNN.chk</code>, in <code>workdir</code>.</li>
+<li><code>reuse_guess</code>: when <code>true</code> (the default), every step after the first starts
+its SCF from the previous step's converged orbitals instead of from scratch
+(see below). Set <code>false</code> to start every SCF fresh.</li>
+</ul>
+<p>The command is usually:</p>
+<pre><code class="language-toml">command = &quot;g16&quot;
+</code></pre>
+<p>It must work in the shell that runs gqteaMD (see
+<a href="#gaussian-setup">Gaussian Setup</a>); a full path such as
+<code>&quot;/usr/local/g16/g16&quot;</code> also works. gqteaMD runs <code>g16 step_NNNNNN.gjf</code> in
+<code>workdir</code>, with a private scratch folder (<code>GAUSS_SCRDIR</code>) per step that is
+removed afterwards.</p>
+<p><strong>SCF guess reuse.</strong> In MD the geometry changes little between steps, so the
+previous step's orbitals are an excellent starting guess. With
+<code>reuse_guess = true</code>, gqteaMD adds <code>Guess=Read</code> to the route from the second
+step on, and <code>%OldChk=&lt;previous step's checkpoint&gt;</code> when each step has its own
+checkpoint. The first step of every run, including a run resumed from a
+restart, starts fresh, so a checkpoint left over from an earlier run is never
+read. A <code>Guess</code> keyword already in your route (for example <code>Guess=Mix</code> for a
+broken-symmetry state) is left alone and nothing is added. The converged
+energies and forces are the same either way (within the SCF convergence
+threshold); only the number of SCF cycles changes. For water and benzene with
+B3LYP and <code>SCF=Tight</code>, it saved 20-30 % of the SCF cycles; the saving in
+wall time grows with the share of the step spent in the SCF, so it is largest
+for big molecules and basis sets. <code>%OldChk</code> needs Gaussian 09 or newer; with
+Gaussian 03, set <code>reuse_guess = false</code>. For direct XYZ runs, the matching flag
+is <code>--no-reuse-guess</code>.</p>
+<p>gqteaMD automatically ensures that the Gaussian route includes:</p>
+<pre><code class="language-text">Force
+NoSymm
+</code></pre>
+<p>if those keywords are not already present.</p>
+<p>Gaussian forces are read from the:</p>
+<pre><code class="language-text">Forces (Hartrees/Bohr)
+</code></pre>
+<p>table and converted internally to:</p>
+<pre><code class="language-text">eV/angstrom
+</code></pre>
+<p>Gaussian energies are converted from Hartree to eV.</p>
+<h2 id="15-important-gaussianpbc-note">15. Important Gaussian/PBC Note</h2>
+<p>gqteaMD has periodic boundary handling for the MD coordinates, but ordinary molecular Gaussian calculations are not automatically periodic.</p>
+<p>This means:</p>
+<ul>
+<li>gqteaMD wraps atoms inside the orthorhombic box.</li>
+<li>Gaussian receives the atomic coordinates.</li>
+<li>Gaussian does not necessarily know about the periodic simulation cell.</li>
+</ul>
+<p>For isolated molecules or cluster calculations, this is acceptable.</p>
+<p>For true periodic materials, you need a quantum chemistry backend or method that supports periodic boundary conditions, or a future force-provider adapter designed for periodic quantum calculations.</p>
+<h2 id="16-output-files">16. Output Files</h2>
+<h3 id="md-log">MD Log</h3>
+<p>The log file is whitespace-separated text with fixed-width numeric columns,
+matching the alignment style used by XYZ trajectory atom lines:</p>
+<pre><code class="language-text">    step          time_fs     potential_eV       kinetic_eV         total_eV    temperature_K            CPU_s
+       0       0.00000000       0.09162318       0.00000000       0.09162318       0.00000000       0.00341852
+       1       0.25000000       0.09161770       0.00000548       0.09162318       0.01413698       0.00287641
+</code></pre>
+<p>Columns:</p>
+<ul>
+<li><code>step</code>: MD step number.</li>
+<li><code>time_fs</code>: simulation time in femtoseconds.</li>
+<li><code>potential_eV</code>: potential energy in eV.</li>
+<li><code>kinetic_eV</code>: kinetic energy in eV.</li>
+<li><code>total_eV</code>: potential plus kinetic energy in eV.</li>
+<li><code>temperature_K</code>: instantaneous temperature in kelvin.</li>
+<li><code>CPU_s</code>: elapsed seconds spent calculating the logged step.</li>
+</ul>
+<p>If the log file already exists, new rows are appended to the end of the file.
+The header is not duplicated.</p>
+<p>No new input option is required for timing output. To use it, write a normal MD
+log and choose the logging cadence:</p>
+<pre><code class="language-toml">[output]
+log = &quot;water_gqteaMD.log&quot;
+log_interval = 5
+</code></pre>
+<p>With this configuration, gqteaMD appends one log row every five MD steps, and
+each row includes <code>CPU_s</code> as the seventh column. Use this field to
+compare step cost across force providers, system sizes, or external quantum
+chemistry calls.</p>
+<h3 id="xyz-trajectory">XYZ Trajectory</h3>
+<p>The trajectory file contains multiple XYZ frames:</p>
+<pre><code class="language-xyz">3
+step=0 time_fs=0.00000000 energy_eV=0.09162318412378322
+O       0.00000000       0.00000000       0.00000000
+H       0.95720000       0.00000000       0.00000000
+H      -0.23998720       0.92662721       0.00000000
+</code></pre>
+<p>Coordinates are written in angstrom. By default they are continuous unwrapped
+coordinates, so a molecule that crosses a periodic boundary keeps moving outward
+in the trajectory rather than reappearing on the opposite face. This is correct
+for diffusion analysis but means molecules can be drawn outside the cell. Set
+<code>wrap_trajectory = true</code> in <code>[output]</code> (or pass <code>--wrap-trajectory</code> for direct
+XYZ runs) to write positions wrapped into the box instead.</p>
+<p>If the trajectory file already exists, new frames are appended to the end of
+the file.</p>
+<h3 id="geometry-velocity-and-force-files">GEOMETRY, Velocity, And Force Files</h3>
+<p>gqteaMD rewrites <code>GEOMETRY</code> at every calculation step. It contains one latest
+snapshot with ten atom-line columns: symbol, x, y, z, vx, vy, vz, Fx, Fy, Fz.
+Positions are in angstrom, velocities are in angstrom/fs, and forces are in
+eV/angstrom.</p>
+<p>The legacy <code>pos.xyz</code>, <code>vel.xyz</code>, and <code>forces.xyz</code> files are no longer written.</p>
+<p>For direct XYZ runs, use the matching command-line options:</p>
+<pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --velocities traj.vel --forces traj.for
+</code></pre>
+<h3 id="restart-file">Restart File</h3>
+<p>If a <code>[restart]</code> section is present, gqteaMD writes a restart file at the
+requested interval. The default recommended filename is:</p>
+<pre><code class="language-text">RESTART
+</code></pre>
+<p>This file is a compact NumPy archive written without an extension. It is meant
+for gqteaMD to read, not for manual editing.</p>
+<p>To resume a failed run, edit the TOML file:</p>
+<pre><code class="language-toml">[restart]
+path = &quot;RESTART&quot;
+interval = 10
+resume_from_RESTART = true
+</code></pre>
+<p>Then run the same command again:</p>
+<pre><code class="language-bash">gqteaMD run your_input.toml
+</code></pre>
+<p>The simulation continues from the saved step, time, positions, velocities, and
+forces in <code>RESTART</code>.</p>
+<p>To restart from the latest output snapshot instead, make sure <code>GEOMETRY</code> and
+<code>RESTART</code> are present from a previous TOML run and set:</p>
+<pre><code class="language-toml">[restart]
+resume_from_GEOMETRY = true
+</code></pre>
+<p>gqteaMD reads positions, velocities, and forces from <code>GEOMETRY</code>, then reads
+potential energy and total energy from <code>RESTART</code>.</p>
+<h2 id="17-units">17. Units</h2>
+<p>Internal units:</p>
+<pre><code class="language-text">length: angstrom
+time: femtosecond
+mass: atomic mass unit
+energy: eV
+force: eV/angstrom
+temperature: kelvin
+</code></pre>
+<p>Gaussian conversion constants:</p>
+<pre><code class="language-text">1 Hartree = 27.211386245988 eV
+1 Bohr = 0.529177210903 angstrom
+1 Hartree/Bohr = 51.422067 eV/angstrom
+</code></pre>
+<p>The reported instantaneous temperature uses <code>3N - 3</code> kinetic degrees of freedom,
+where <code>N</code> is the number of atoms. The three subtracted degrees of freedom
+account for overall center-of-mass translation, matching the convention used by
+common MD codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. A
+single atom therefore reports a temperature of zero.</p>
+<h2 id="18-testing">18. Testing</h2>
+<p>Run the test suite from the project folder, with the environment active:</p>
+<pre><code class="language-bash">conda activate gqteamd
+python -m pytest
+</code></pre>
+<p>Expected result: every test passes.</p>
+<p>Besides unit tests, the suite runs the real programs: the <code>xtb</code> executable and
+xtb-python (both in the conda environment; their forces are checked against
+finite differences of their energies, and against each other), and Gaussian 16
+when <code>g16</code> is on <code>PATH</code>. A real-program test whose program is missing is
+reported as skipped; <code>python -m pytest -rs</code> lists the reasons. The GitHub
+continuous-integration run (Oracle Linux 9, the exact <code>environment.lock.txt</code>
+environment) has no Gaussian, so the Gaussian test is skipped there.</p>
+<p>The UFF tests are organized as a validation ladder:</p>
+<ul>
+<li>topology detection and explicit topology override tests</li>
+<li>atom-type and parameter-table validation tests</li>
+<li>force-gradient checks for bond, angle, Lennard-Jones, and Coulomb terms</li>
+<li>torsion and inversion finite-force smoke tests</li>
+<li>nonbonded exclusion, 1-4 scaling, shifted-cutoff, and neighbor-list tests</li>
+<li>example TOML parsing tests for the bundled UFF examples</li>
+</ul>
+<p>For force-field development, run at least:</p>
+<pre><code class="language-bash">python -m pytest tests/test_uff.py tests/test_cli.py
+</code></pre>
+<p>Then run representative examples:</p>
+<pre><code class="language-bash">gqteaMD run examples/uff_water.toml
+gqteaMD run examples/uff_water_charged.toml
+gqteaMD run examples/uff_ethene_explicit_topology.toml
+</code></pre>
+<p>Inspect the MD log for finite energies and the trajectory in a molecular
+viewer. The tests check mathematical consistency and input parsing, but they
+do not prove chemical transferability for every UFF atom type or molecule.</p>
+<h2 id="19-troubleshooting">19. Troubleshooting</h2>
+<h3 id="gqteamd-runs-only-on-linux"><code>gqteaMD runs only on Linux</code></h3>
+<p>gqteaMD was started outside Linux, for example from Windows PowerShell or
+Command Prompt. Open the WSL terminal and run it there (see
+<a href="#on-windows-use-wsl">On Windows: Use WSL</a>).</p>
+<h3 id="gqteamd-command-not-found"><code>gqteaMD: command not found</code></h3>
+<p>The conda environment is not active in this shell, or gqteaMD is not installed
+in it. Run:</p>
+<pre><code class="language-bash">conda activate gqteamd
+gqteaMD --version
+</code></pre>
+<p>If the command is still missing, install gqteaMD into the environment from the
+project folder:</p>
+<pre><code class="language-bash">pip install -e . --no-deps
+</code></pre>
+<h3 id="gaussian-command-fails">Gaussian command fails</h3>
+<p>Check that Gaussian works directly from the same terminal:</p>
+<pre><code class="language-bash">which g16
+</code></pre>
+<p>If nothing is printed, set Gaussian up first (see
+<a href="#gaussian-setup">Gaussian Setup</a>): <code>source $g16root/g16/bsd/g16.profile</code>, or
+<code>module load gaussian</code> on a cluster. In a batch job, the job script must do
+this itself.</p>
+<p>If your Gaussian command has a different name or location, update the TOML
+file:</p>
+<pre><code class="language-toml">command = &quot;/path/to/g16&quot;
+</code></pre>
+<p>When Gaussian runs but fails, read the step's log file in <code>workdir</code>, for
+example <code>gaussian_steps/step_000000.log</code>.</p>
+<h3 id="xtb-fails">xTB fails</h3>
+<p>With <code>command</code> set, each step keeps <code>xtb.stdout</code> and <code>xtb.stderr</code> in its own
+folder under <code>xtb_steps/</code>. Without <code>command</code> (xtb-python), the error is printed
+directly. Check that the environment is active (<code>which xtb</code>,
+<code>python -c &quot;import xtb&quot;</code>).</p>
+<h3 id="no-built-in-atomic-mass-for-element"><code>No built-in atomic mass for element</code></h3>
+<p>The built-in table covers elements 1-118 (IUPAC 2016 standard atomic weights;
+for elements without one, the mass of the longest-lived isotope), so this error
+means the XYZ file has a symbol that is not an element symbol as written, for
+example <code>CL</code> or <code>cl</code> instead of <code>Cl</code>, or a label such as <code>C1</code>. Element symbols
+are case-sensitive: first letter upper case, second letter lower case.</p>
+<h3 id="energy-jumps-in-gaussian-md">Energy jumps in Gaussian MD</h3>
+<p>Possible causes:</p>
+<ul>
+<li>Timestep is too large.</li>
+<li>SCF convergence is inconsistent between steps.</li>
+<li>Gaussian route section changed between runs.</li>
+<li>The system is not suitable for molecular Gaussian calculations with wrapped coordinates.</li>
+</ul>
+<p>Try a smaller timestep and tighter SCF settings.</p>
+<h2 id="20-current-limitations">20. Current Limitations</h2>
+<p>The first version does not yet include:</p>
+<ul>
+<li>Barostats.</li>
+<li>Thermostats other than Bussi (CSVR), such as Nose-Hoover or Berendsen.</li>
+<li>Classical dihedral and Coulomb force-field terms.</li>
+<li>Constraints.</li>
+<li>Standard force-field topology readers.</li>
+<li>Neighbor lists for large classical simulations.</li>
+<li>Native periodic quantum backend.</li>
+<li>Parallel force calculations.</li>
+<li>Advanced trajectory formats.</li>
+</ul>
+<p>The code is structured so these features can be added as separate modules.</p>
+<h2 id="21-recommended-first-workflow">21. Recommended First Workflow</h2>
+<ol>
+<li>Prepare an XYZ file.</li>
+<li>Create a TOML configuration file.</li>
+<li>Start with the harmonic force provider to confirm paths and output.</li>
+<li>Switch to the UFF, classical, or Gaussian force provider.</li>
+<li>Use a small timestep.</li>
+<li>Inspect the log file for energy behavior.</li>
+<li>Inspect the XYZ trajectory in a molecular viewer.</li>
+</ol>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>This page is generated from <a href="https://github.com/AdemirCamargo57/gqteaMD/blob/main/USER_MANUAL.md">USER_MANUAL.md</a>, with the same text; <a href="USER_MANUAL.md" download>download the Markdown</a>. gqteaMD is free software released under the <a href="https://github.com/AdemirCamargo57/gqteaMD/blob/main/LICENSE">MIT License</a>. © 2026 the gqteaMD developers, State University of Goiás. <a href="#top">Back to the top</a>.</p>
+  </div>
+</footer>
+
+</body>
+</html>

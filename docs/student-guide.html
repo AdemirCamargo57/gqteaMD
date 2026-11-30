@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gqteaMD: a usage guide for students</title>
+<meta name="description" content="How students use gqteaMD: what each force method can be trusted for, how to install it on Linux or WSL, a first run, choosing the time step and the ensemble, reading the results and checking them before reporting.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="index.html" aria-label="gqteaMD home">
+      <img src="icon.svg" alt="" width="36" height="36">
+      <span>gqteaMD</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="index.html">Home</a>
+      <a href="#use">What to use</a>
+      <a href="#first-run">First run</a>
+      <a href="#dynamics">Dynamics</a>
+      <a href="#checklist">Checklist</a>
+      <a href="manual.html">Manual</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top" class="guide">
+  <div class="wrap">
+
+    <h1>gqteaMD: a usage guide for students</h1>
+    <p class="guide-byline">For version 0.8.0 · 30 November 2026 · gQTEA, State University of Goiás</p>
+    <p class="guide-lead">Use gqteaMD for molecular dynamics of molecules and clusters with GFN-xTB or Gaussian forces, and with UFF or your own force field for teaching and exploration. Check the energy of every run before you trust it, and remember that xTB and Gaussian see an isolated molecule, not a liquid or a crystal.</p>
+
+    <section id="use">
+      <h2>What you may use it for</h2>
+      <p>The integrator, the thermostat and the force interfaces are tested; whether a result means something chemically depends on the force method you choose.</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">Force method</th><th scope="col">Good for</th><th scope="col">Use for results?</th><th scope="col">Why</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>xtb</code> (GFN2-xTB)</td><td>Molecules and clusters, conformations, hydrogen bonds, reactions at high temperature</td><td>Yes, at the accuracy of GFN2-xTB</td><td>Forces agree with finite differences of the energy, and the two xTB paths agree with each other</td></tr>
+            <tr><td><code>gaussian</code></td><td>Small systems where a DFT or ab initio method is needed</td><td>Yes, at the accuracy of your method and basis</td><td>Forces agree with finite differences of Gaussian's energy</td></tr>
+            <tr><td><code>uff</code></td><td>Quick classical runs of covalent molecules</td><td>For teaching and exploration</td><td>A subset of UFF: no aromatic types, and bonds cannot break</td></tr>
+            <tr><td><code>classical</code></td><td>Your own harmonic bonds and Lennard-Jones parameters</td><td>For teaching</td><td>As good as the parameters you give it</td></tr>
+            <tr><td><code>harmonic</code></td><td>Checking a setup before a costly run</td><td>No</td><td>A test potential</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>gqteaMD computes no periodic quantum chemistry: with xTB or Gaussian, a box full of molecules is a cluster in vacuum, not a liquid.</p>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p>gqteaMD runs on Linux only.</p>
+      <ol>
+        <li>On Windows, install WSL2 with Oracle Linux 9 and work inside it. Native Windows is not supported: <code>gqteaMD</code> stops with a message there.</li>
+        <li>Install Miniforge (conda-forge) in Linux.</li>
+        <li>Get the code and create the tested environment:</li>
+      </ol>
+<pre><code>git clone https://github.com/AdemirCamargo57/gqteaMD.git
+cd gqteaMD
+conda create -n gqteamd --file environment.lock.txt
+conda activate gqteamd
+pip install -e . --no-deps
+gqteaMD --version</code></pre>
+      <p>Run <code>conda activate gqteamd</code> in every new terminal. Keep your runs on the Linux disk, for example <code>~/gqteaMD-runs/</code>, not on a Windows drive (<code>/mnt/c</code>), where files are much slower. Details, Gaussian setup and cluster jobs are in the <a href="manual.html#2-installation">user manual, section 2</a>.</p>
+    </section>
+
+    <section id="first-run">
+      <h2>Your first run</h2>
+      <p>Repeat the ethanol run of the home page, then change one thing at a time.</p>
+<pre><code>mkdir -p ~/gqteaMD-runs/ethanol
+cp examples/ethanol.xyz examples/xtb_ethanol_nve.toml ~/gqteaMD-runs/ethanol/
+cd ~/gqteaMD-runs/ethanol
+gqteaMD run xtb_ethanol_nve.toml</code></pre>
+      <p>It takes a few seconds and writes <code>ethanol_traj.xyz</code> (open it in a molecular viewer), <code>ethanol_md.log</code> (energies and temperature at every step) and <code>GEOMETRY</code> (the last positions, velocities and forces).</p>
+      <p>For a quick look without a TOML file, start straight from an XYZ file:</p>
+<pre><code>gqteaMD run ethanol.xyz --dt-fs 0.5 --time-fs 200 \
+    --force-provider xtb --temperature 300 --seed 1</code></pre>
+      <p>Each run appends to existing trajectory and log files, so use a new folder (or delete the old files) for a new run.</p>
+    </section>
+
+    <section id="dynamics">
+      <h2>Running the dynamics</h2>
+      <h3>The time step</h3>
+      <p>The fastest motion sets the time step. With hydrogen atoms, the C-H and O-H stretches take about 9 to 11 fs, so use 0.5 fs; without hydrogens, 1 fs is usually safe. Test it: run a short NVE trajectory and look at <code>total_eV</code> in the log. If it drifts or jumps, halve the time step.</p>
+      <h3>NVE or NVT</h3>
+      <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add the Bussi thermostat:</p>
+<pre><code>[dynamics]
+timestep_fs = 0.5
+steps = 4000
+temperature_K = 300.0
+seed = 1
+thermostat = "bussi"
+thermostat_tau_fs = 100.0</code></pre>
+      <p>A common plan: equilibrate with the thermostat, then continue for the production run, in NVT or, to study energy-conserving dynamics, in NVE from the restart file (<a href="manual.html#restart-file">manual: restart file</a>). Under NVT the total energy changes on purpose.</p>
+      <h3>Temperature from the minimum</h3>
+      <p>Velocities drawn at a temperature <i>T</i> from an energy minimum share their energy with the vibrations, so the run settles near <i>T</i>/2. To run near 300 K without a thermostat, start at about 600 K, as the ethanol example does.</p>
+      <h3>Choosing the force method</h3>
+      <p>Start with GFN2-xTB: it is fast and comes with the environment. Use Gaussian when you need a particular DFT functional and the system is small; each step is a full SCF and gradient. Check a setup with <code>harmonic</code> or <code>uff</code> first if a quantum run will take hours.</p>
+    </section>
+
+    <section id="results">
+      <h2>Reading the results</h2>
+      <ul>
+        <li><code>*_md.log</code>: one line per saved step with time, potential, kinetic and total energy (eV), temperature (K) and CPU time. Plot <code>total_eV</code> and <code>temperature_K</code> against <code>time_fs</code>.</li>
+        <li>The trajectory (<code>TRAJEC.xyz</code> by default): one frame per saved step, with positions and velocities; open it in VMD, Jmol or Avogadro.</li>
+        <li>The reported temperature uses 3N - 3 degrees of freedom, so it is noisy for a small molecule: average it over the run.</li>
+      </ul>
+      <p>Every output file is described in the <a href="manual.html#16-output-files">user manual, section 16</a>.</p>
+    </section>
+
+    <section id="checklist">
+      <h2>Before you report a number</h2>
+      <ol class="checklist">
+        <li>An NVE test run with the same method and time step keeps the total energy constant: no drift, no jumps.</li>
+        <li>The force method suits the chemistry: GFN2-xTB or your Gaussian method gives sensible geometries and energies for the molecule at rest.</li>
+        <li>Your system is an isolated molecule or cluster, or you have argued why gas-phase dynamics answers your question.</li>
+        <li>The run is long enough: a quantity averaged over the first and second half of the run gives the same answer.</li>
+        <li>Two or more runs with different <code>seed</code> values agree, within their scatter.</li>
+        <li>The input files (TOML and XYZ) and the gqteaMD version (<code>gqteaMD --version</code>) are saved with the results.</li>
+      </ol>
+    </section>
+
+    <section id="trouble">
+      <h2>When something goes wrong</h2>
+      <ul>
+        <li><b><code>gqteaMD runs only on Linux</code></b>: you started it in Windows. Open the WSL terminal.</li>
+        <li><b><code>command not found</code></b>: run <code>conda activate gqteamd</code>.</li>
+        <li><b>The total energy jumps</b>: halve the time step; with Gaussian, tighten the SCF (<code>SCF=Tight</code>).</li>
+        <li><b>A cutoff error</b>: a nonbonded cutoff may be at most half the shortest box length. Make the box bigger or the cutoff shorter.</li>
+        <li><b>Odd xTB forces at the first step</b>: the xtb version of the environment mishandles two atoms lying exactly along a coordinate axis. Start from an optimized geometry, or move the atoms by about 0.001 &#8491;.</li>
+      </ul>
+      <p>More in the <a href="manual.html#19-troubleshooting">user manual, section 19</a>.</p>
+    </section>
+
+    <section id="more">
+      <h2>Where to read more</h2>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr><th scope="col">Manual section</th><th scope="col">What it covers</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><a href="manual.html#8-configuration-sections">8</a></td><td>Every section and key of the input file</td></tr>
+            <tr><td><a href="manual.html#12-xtb-force-provider">12</a>, <a href="manual.html#14-gaussian-force-provider">14</a></td><td>The xTB and Gaussian force providers, and their limits</td></tr>
+            <tr><td><a href="manual.html#thermostat-nvt-temperature-control">8, thermostat</a></td><td>The Bussi thermostat and its relaxation time</td></tr>
+            <tr><td><a href="manual.html#20-current-limitations">20</a></td><td>What gqteaMD does not do yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Found a bug? <a href="https://github.com/AdemirCamargo57/gqteaMD/issues">Open an issue on GitHub</a>, or ask your supervisor.</p>
+    </section>
+
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>gqteaMD is free software released under the <a href="https://github.com/AdemirCamargo57/gqteaMD/blob/main/LICENSE">MIT License</a>. © 2026 the gqteaMD developers, State University of Goiás. <a href="index.html">Back to the home page</a>.</p>
+  </div>
+</footer>
+
+</body>
+</html>

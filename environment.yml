@@ -17,3 +17,5 @@ dependencies:
   - ase
   # tests
   - pytest>=8
+  # the HTML manual of the website (tools/site/make_manual.py and its test); not a runtime need
+  - markdown-it-py>=3

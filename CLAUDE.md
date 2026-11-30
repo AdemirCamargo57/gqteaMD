@@ -30,7 +30,7 @@ passes on Windows. From the Windows side, wrap commands like:
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 119 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 155 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -94,13 +94,26 @@ then outputs/restarts are written.
   analytic.
 - NVE conserves the logged `total_eV`; NVT (Bussi) deliberately does **not** —
   the thermostat exchanges energy with a heat bath.
-- `[dynamics] temperature_K` and the thermostat are ignored when explicit
-  velocities are supplied or when resuming from a restart file.
+- `[dynamics] temperature_K` does not generate velocities when explicit velocities
+  are supplied or when resuming from a restart file. The Bussi thermostat, if
+  configured, still applies on resume (`_build_thermostat` runs for every TOML run).
 - xTB (both paths) and Gaussian see an **isolated molecule** with unwrapped
   coordinates; the MD box is never passed as a periodic cell (xtb-python cannot
   do periodic GFN2-xTB or GFN-FF).
+- xtb 6.7.1 (pinned by conda-forge xtb-python 22.1: xtb <6.8) gives wrong GFN2/GFN1
+  gradients for an atom pair exactly along a Cartesian axis (fixed in xtb 6.8.0). Test
+  geometries for xTB must avoid axis-aligned pairs, or a finite-difference check fails
+  on some components; the user chose to keep 6.7.1 + xtb-python for now (2026-11-30).
 - `.gitattributes` forces LF for all text files; keep it that way (the files are
   edited from Windows and run in Linux).
+
+## Website
+
+`docs/` is the GitHub Pages site (see docs/development.md, "The website"). After editing
+`USER_MANUAL.md`, run `python tools/site/make_manual.py` (regenerates `docs/manual.html` and
+`docs/USER_MANUAL.md`); `tests/test_site.py` fails while they are stale. The energy figure and
+`trajectory.json` come from `tools/site/make_figures.py` on a real run of
+`examples/xtb_ethanol_nve.toml`, and the site test checks the captions against the figure data.
 
 ## Related project
 

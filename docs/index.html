@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gqteaMD</title>
+<meta name="description" content="gqteaMD is a free molecular-dynamics program for Linux: velocity-Verlet dynamics with classical force fields, UFF, GFN-xTB or Gaussian forces, NVE or Bussi NVT, from one TOML input file or straight from an XYZ file.">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap header-row">
+    <a class="brand" href="#top" aria-label="gqteaMD home">
+      <img src="icon.svg" alt="" width="36" height="36">
+      <span>gqteaMD</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#energy">Energy</a>
+      <a href="#checked">Validation</a>
+      <a href="#install">Install</a>
+      <a href="student-guide.html">Student guide</a>
+      <a href="manual.html">Manual</a>
+      <a href="https://github.com/AdemirCamargo57/gqteaMD">Source code</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-text">
+        <h1>gqteaMD</h1>
+        <p class="lede">Molecular dynamics with force fields, xTB and Gaussian.</p>
+        <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a simple classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE) or hold the temperature with the Bussi thermostat (NVT), from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
+
+        <div class="download">
+          <a id="download-btn" class="btn-download" href="#install">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span id="download-label">Install gqteaMD 0.8.0</span>
+          </a>
+          <p class="download-meta" id="download-meta">Linux only (Oracle Linux, a cluster, or WSL2). Free and open source, MIT license.</p>
+          <p class="download-links"><a href="https://github.com/AdemirCamargo57/gqteaMD">Source code and history on GitHub</a></p>
+        </div>
+      </div>
+
+      <figure class="hero-figure">
+        <canvas id="trajectory" hidden width="560" height="520" role="img" aria-label="Ball-and-stick model of ethanol moving along a one-picosecond gqteaMD trajectory with GFN2-xTB forces: the bonds vibrate and the methyl and hydroxyl groups twist"></canvas>
+        <p id="trajectory-fallback" class="player-fallback">The trajectory player needs JavaScript and the file <code>trajectory.json</code>.</p>
+        <div id="player" class="player" hidden>
+          <button type="button" id="player-toggle" class="player-toggle">Pause</button>
+          <div class="player-track">
+            <input type="range" id="player-time" min="0" max="500" step="1" value="0" aria-label="Time along the trajectory">
+          </div>
+          <output id="player-readout" aria-live="off" class="player-readout" for="player-time">t = 0 fs</output>
+        </div>
+        <figcaption>Ethanol with GFN2-xTB forces: the 1 ps NVE run of the input below, in steps of 0.5 fs, shown every 2 fs. It starts at the energy minimum with velocities drawn at 600 K; the energy then spreads into the vibrations and the run averages 312 K. Drag to rotate.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="features" class="section">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p class="section-intro">One program for classical and quantum (Born-Oppenheimer) molecular dynamics of molecules and clusters, with the force method as a swappable part.</p>
+
+      <div class="tabs" data-tabs>
+        <div class="tab-list" role="tablist" aria-label="Features">
+          <button role="tab" id="tab-forces" aria-controls="panel-forces" aria-selected="true">Forces</button>
+          <button role="tab" id="tab-dynamics" aria-controls="panel-dynamics" aria-selected="false" tabindex="-1">Dynamics</button>
+          <button role="tab" id="tab-input" aria-controls="panel-input" aria-selected="false" tabindex="-1">Input &amp; runs</button>
+          <button role="tab" id="tab-output" aria-controls="panel-output" aria-selected="false" tabindex="-1">Output</button>
+        </div>
+
+        <div role="tabpanel" id="panel-forces" aria-labelledby="tab-forces" class="tab-panel">
+          <p class="panel-lead">Five force providers, chosen with <code>[force_provider] type</code>.</p>
+          <ul class="tool-list">
+            <li><code>xtb</code>: GFN2-xTB, GFN1-xTB or GFN-FF through xtb-python in the same process, or these and GFN0-xTB through the <code>xtb</code> executable; charge, multiplicity, electronic temperature and GBSA solvent</li>
+            <li><code>gaussian</code>: Gaussian 16 or 09 single points with any route section; each SCF after the first starts from the previous step's orbitals</li>
+            <li><code>uff</code>: a Universal Force Field subset with automatic bonds and atom types, angles, torsions, inversions, Lennard-Jones and optional fixed-charge Coulomb terms, and a Verlet neighbor list</li>
+            <li><code>classical</code>: harmonic bonds and Lennard-Jones pairs with your own parameters</li>
+            <li><code>harmonic</code>: a simple test potential for dry runs</li>
+          </ul>
+        </div>
+
+        <div role="tabpanel" id="panel-dynamics" aria-labelledby="tab-dynamics" class="tab-panel" hidden>
+          <p class="panel-lead">Velocity-Verlet integration in an orthorhombic box, in angstrom, femtoseconds, eV and amu.</p>
+          <ul class="tool-list">
+            <li>NVE by default; NVT with the Bussi-Donadio-Parrinello stochastic velocity rescaling (CSVR) thermostat</li>
+            <li>Initial velocities from the Maxwell-Boltzmann distribution at a chosen temperature, with the centre-of-mass motion removed and a seed for reproducibility</li>
+            <li>Periodic wrapping and minimum-image distances, with unwrapped coordinates kept so molecules never break across the box; a cutoff longer than half the box is refused</li>
+            <li>Atomic masses for every element up to oganesson (IUPAC 2016)</li>
+          </ul>
+        </div>
+
+        <div role="tabpanel" id="panel-input" aria-labelledby="tab-input" class="tab-panel" hidden>
+          <p class="panel-lead">A TOML file for full control, or one command line for a quick run.</p>
+          <ul class="tool-list">
+            <li><code>gqteaMD run input.toml</code>: every option, paths relative to the input file</li>
+            <li><code>gqteaMD run water.xyz --dt-fs 0.5 --time-fs 100 --force-provider xtb</code>: a run straight from an XYZ file</li>
+            <li>Restart files at a chosen interval; resume from <code>RESTART</code>, or from the last <code>GEOMETRY</code> snapshot</li>
+            <li>The Windows input builder of gqteaWinToga writes the TOML files</li>
+          </ul>
+        </div>
+
+        <div role="tabpanel" id="panel-output" aria-labelledby="tab-output" class="tab-panel" hidden>
+          <p class="panel-lead">Plain-text files any viewer or script can read.</p>
+          <ul class="tool-list">
+            <li>An XYZ trajectory with positions and velocities, unwrapped or wrapped into the box</li>
+            <li>An energy log: potential, kinetic and total energy, temperature and CPU time per step</li>
+            <li><code>GEOMETRY</code>: the latest positions, velocities and forces, rewritten every step</li>
+            <li>Velocity and force trajectories for runs from an XYZ file, and the provider's own files kept per step (Gaussian inputs and logs, xtb executable outputs)</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="new" class="section section-alt">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="feature-tag">The input of the run above</p>
+        <h2>One input file, one command</h2>
+        <p>The input on the right is the file <code>examples/xtb_ethanol_nve.toml</code>, the real input of the trajectory and the energy figure on this page. Everything not written in it takes its documented default. In the project folder, <code>gqteaMD run examples/xtb_ethanol_nve.toml</code> repeats the run.</p>
+        <ul class="feature-list">
+          <li><b>Units in the names.</b> <code>timestep_fs</code>, <code>temperature_K</code>, <code>cutoff_angstrom</code>: no guessing.</li>
+          <li><b>Reproducible.</b> The seed fixes the initial velocities, so the same input gives the same trajectory.</li>
+          <li><b>One line to change the method.</b> Swap <code>type = "xtb"</code> for <code>"gaussian"</code> or <code>"uff"</code> and keep the rest.</li>
+          <li><b>Resumable.</b> Add a <code>[restart]</code> section, and a stopped run continues from its last restart file.</li>
+        </ul>
+        <p><a href="manual.html#7-configuration-file">The input file</a> &middot; <a href="manual.html#8-configuration-sections">Every section</a> &middot; <a href="manual.html#restart-file">Restarts</a></p>
+      </div>
+
+      <figure class="feature-figure input-sample">
+<pre><code># The run shown on the gqteaMD website: ethanol,
+# GFN2-xTB, 1 ps of NVE dynamics. It starts at the
+# energy minimum with velocities drawn at 600 K;
+# equipartition shares that energy with the potential,
+# so the run averages about 300 K.
+
+[input]
+xyz = "ethanol.xyz"
+
+[cell]
+a = 20.0
+b = 20.0
+c = 20.0
+
+[dynamics]
+timestep_fs = 0.5
+steps = 2000
+temperature_K = 600.0
+seed = 2026
+
+[force_provider]
+type = "xtb"
+method = "GFN2-xTB"
+omp_num_threads = 1
+
+[output]
+trajectory = "ethanol_traj.xyz"
+log = "ethanol_md.log"
+log_interval = 1</code></pre>
+        <figcaption>The input of the ethanol run: GFN2-xTB through xtb-python, 2000 steps of 0.5 fs, velocities drawn at 600 K with seed 2026, no thermostat (NVE).</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="energy" class="section">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="feature-tag">NVE dynamics</p>
+        <h2>Energy that stays where it should</h2>
+        <p>Without a thermostat the total energy must not drift: it is the first check that the forces are the true gradient of the energy and that the time step is small enough. The figure shows the energies of the ethanol run, taken from its log file.</p>
+        <ul class="feature-list">
+          <li><b>Forces match the energy.</b> Each provider's forces are checked against finite differences of its own energy.</li>
+          <li><b>Exchange, not loss.</b> Kinetic and potential energy trade places with every vibration; their sum stays flat.</li>
+          <li><b>Under control when you want it.</b> With <code>thermostat = "bussi"</code> the run samples the canonical ensemble instead, and the total energy is then meant to change.</li>
+        </ul>
+        <p><a href="manual.html#md-log">The energy log</a> &middot; <a href="manual.html#thermostat-nvt-temperature-control">The thermostat</a></p>
+      </div>
+
+      <figure class="feature-figure energy-figure">
+<!-- energy-svg:begin -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="energy-title" data-steps="2000" data-dt-fs="0.5" data-duration-fs="1000" data-initial-temperature-k="600" data-mean-temperature-k="312" data-total-range-mev="3.1" data-total-drift-mev="2.3" data-kinetic-mean-mev="322">
+<title id="energy-title">Kinetic, potential and total energy over 1000 fs of NVE dynamics, in meV relative to the initial potential energy: the kinetic and potential energies exchange while the total stays within 3.1 meV</title>
+<line class="en-grid" x1="64" y1="368.0" x2="624" y2="368.0"/>
+<text class="en-label" x="56" y="372.0" text-anchor="end">0</text>
+<line class="en-grid" x1="64" y1="287.0" x2="624" y2="287.0"/>
+<text class="en-label" x="56" y="291.0" text-anchor="end">200</text>
+<line class="en-grid" x1="64" y1="206.0" x2="624" y2="206.0"/>
+<text class="en-label" x="56" y="210.0" text-anchor="end">400</text>
+<line class="en-grid" x1="64" y1="125.0" x2="624" y2="125.0"/>
+<text class="en-label" x="56" y="129.0" text-anchor="end">600</text>
+<line class="en-grid" x1="64" y1="44.0" x2="624" y2="44.0"/>
+<text class="en-label" x="56" y="48.0" text-anchor="end">800</text>
+<text class="en-label" x="64.0" y="388" text-anchor="middle">0</text>
+<text class="en-label" x="204.0" y="388" text-anchor="middle">250</text>
+<text class="en-label" x="344.0" y="388" text-anchor="middle">500</text>
+<text class="en-label" x="484.0" y="388" text-anchor="middle">750</text>
+<text class="en-label" x="624.0" y="388" text-anchor="middle">1000</text>
+<line class="en-axis" x1="64" y1="368.0" x2="624" y2="368.0"/>
+<line class="en-axis" x1="64" y1="44" x2="64" y2="368.0"/>
+<text class="en-label" x="344.0" y="410" text-anchor="middle">time (fs)</text>
+<text class="en-label" transform="translate(16 206.0) rotate(-90)" text-anchor="middle">energy (meV)</text>
+<polyline class="en-line en-kin" points="64.0,116.7 65.1,183.3 66.2,237.9 67.4,280.0 68.5,319.5 69.6,262.0 70.7,234.1 71.8,213.6 73.0,185.9 74.1,214.5 75.2,236.5 76.3,250.5 77.4,278.3 78.6,271.4 79.7,229.8 80.8,221.7 81.9,197.0 83.0,214.1 84.2,263.1 85.3,255.7 86.4,280.2 87.5,250.3 88.6,225.1 89.8,246.2 90.9,225.7 92.0,233.1 93.1,234.1 94.2,225.0 95.4,239.4 96.5,265.7 97.6,234.4 98.7,222.0 99.8,210.2 101.0,189.3 102.1,242.4 103.2,247.2 104.3,269.2 105.4,280.8 106.6,236.3 107.7,229.8 108.8,207.2 109.9,206.7 111.0,232.2 112.2,243.5 113.3,246.8 114.4,264.7 115.5,247.5 116.6,229.9 117.8,235.9 118.9,194.1 120.0,211.0 121.1,239.0 122.2,258.6 123.4,311.4 124.5,278.4 125.6,231.2 126.7,199.5 127.8,174.6 129.0,212.0 130.1,257.2 131.2,267.0 132.3,265.6 133.4,255.8 134.6,206.2 135.7,211.6 136.8,200.5 137.9,202.9 139.0,263.5 140.2,263.3 141.3,290.4 142.4,285.1 143.5,228.2 144.6,198.0 145.8,169.9 146.9,192.9 148.0,266.9 149.1,316.3 150.2,301.4 151.4,271.5 152.5,190.6 153.6,173.9 154.7,205.7 155.8,199.1 157.0,255.3 158.1,285.0 159.2,285.4 160.3,286.8 161.4,222.5 162.6,177.2 163.7,175.5 164.8,196.8 165.9,247.9 167.0,290.5 168.2,275.2 169.3,253.9 170.4,228.8 171.5,187.7 172.6,218.2 173.8,228.0 174.9,240.8 176.0,268.7 177.1,241.6 178.2,260.9 179.4,255.2 180.5,236.0 181.6,228.3 182.7,202.2 183.8,215.5 185.0,259.3 186.1,282.4 187.2,264.5 188.3,256.1 189.4,201.2 190.6,202.7 191.7,234.4 192.8,232.6 193.9,277.3 195.0,264.5 196.2,259.6 197.3,265.4 198.4,227.6 199.5,204.4 200.6,184.2 201.8,186.1 202.9,229.4 204.0,277.9 205.1,274.2 206.2,260.9 207.4,212.7 208.5,168.3 209.6,200.3 210.7,205.1 211.8,257.1 213.0,298.4 214.1,271.7 215.2,269.5 216.3,224.9 217.4,197.9 218.6,204.4 219.7,218.3 220.8,247.1 221.9,281.4 223.0,273.2 224.2,234.7 225.3,226.1 226.4,189.6 227.5,220.3 228.6,243.1 229.8,249.6 230.9,291.6 232.0,268.1 233.1,264.1 234.2,245.7 235.4,205.8 236.5,197.9 237.6,203.5 238.7,225.6 239.8,271.7 241.0,300.9 242.1,255.0 243.2,225.1 244.3,179.5 245.4,169.2 246.6,223.8 247.7,246.3 248.8,298.7 249.9,304.9 251.0,270.6 252.2,247.6 253.3,197.2 254.4,179.8 255.5,185.7 256.6,208.2 257.8,247.9 258.9,290.3 260.0,282.3 261.1,248.2 262.2,209.3 263.4,161.5 264.5,193.7 265.6,213.8 266.7,253.4 267.8,305.5 269.0,278.9 270.1,272.4 271.2,227.5 272.3,191.0 273.4,206.2 274.6,219.3 275.7,240.1 276.8,271.5 277.9,272.3 279.0,241.9 280.2,242.5 281.3,201.9 282.4,209.1 283.5,243.0 284.6,237.5 285.8,286.0 286.9,284.2 288.0,271.3 289.1,263.3 290.2,216.1 291.4,194.2 292.5,203.8 293.6,231.1 294.7,266.5 295.8,290.6 297.0,236.4 298.1,203.0 299.2,188.3 300.3,179.7 301.4,234.9 302.6,246.4 303.7,270.0 304.8,278.0 305.9,243.7 307.0,229.7 308.2,194.3 309.3,190.5 310.4,215.6 311.5,257.7 312.6,272.2 313.8,268.1 314.9,238.5 316.0,211.2 317.1,233.6 318.2,218.3 319.4,235.5 320.5,243.5 321.6,245.7 322.7,278.9 323.8,262.5 325.0,250.9 326.1,225.8 327.2,206.5 328.3,214.2 329.4,239.0 330.6,268.0 331.7,282.7 332.8,267.3 333.9,212.4 335.0,202.1 336.2,195.5 337.3,227.7 338.4,268.7 339.5,239.4 340.6,259.1 341.8,252.8 342.9,228.4 344.0,229.5 345.1,199.3 346.2,187.8 347.4,221.0 348.5,262.1 349.6,271.1 350.7,280.9 351.8,242.8 353.0,204.9 354.1,201.4 355.2,187.2 356.3,239.7 357.4,255.5 358.6,273.4 359.7,291.7 360.8,248.6 361.9,229.9 363.0,211.8 364.2,198.9 365.3,214.1 366.4,253.1 367.5,255.9 368.6,261.4 369.8,248.3 370.9,207.5 372.0,225.3 373.1,214.9 374.2,235.7 375.4,262.9 376.5,238.8 377.6,256.2 378.7,252.1 379.8,229.5 381.0,228.5 382.1,214.0 383.2,209.8 384.3,253.9 385.4,291.3 386.6,273.8 387.7,258.9 388.8,187.4 389.9,164.8 391.0,206.8 392.2,240.8 393.3,307.3 394.4,295.9 395.5,263.4 396.6,227.2 397.8,196.2 398.9,206.2 400.0,221.3 401.1,223.2 402.2,225.8 403.4,258.8 404.5,245.5 405.6,256.0 406.7,239.9 407.8,197.1 409.0,214.5 410.1,212.8 411.2,249.0 412.3,267.1 413.4,259.6 414.6,261.1 415.7,243.6 416.8,234.0 417.9,223.8 419.0,219.8 420.2,221.9 421.3,252.7 422.4,259.8 423.5,252.6 424.6,252.8 425.8,205.7 426.9,217.5 428.0,228.9 429.1,240.7 430.2,288.0 431.4,275.5 432.5,260.6 433.6,233.8 434.7,206.7 435.8,201.3 437.0,216.9 438.1,222.6 439.2,237.9 440.3,274.6 441.4,256.8 442.6,263.7 443.7,216.4 444.8,158.9 445.9,182.3 447.0,208.9 448.2,275.3 449.3,307.1 450.4,293.4 451.5,248.5 452.6,210.1 453.8,198.1 454.9,196.0 456.0,227.1 457.1,242.1 458.2,273.5 459.4,272.5 460.5,251.8 461.6,234.1 462.7,194.9 463.8,203.3 465.0,204.5 466.1,242.4 467.2,291.4 468.3,294.6 469.4,283.4 470.6,229.5 471.7,191.1 472.8,186.1 473.9,218.0 475.0,254.0 476.2,284.8 477.3,279.9 478.4,218.8 479.5,203.5 480.6,186.2 481.8,211.8 482.9,255.9 484.0,259.4 485.1,285.2 486.2,274.4 487.4,260.3 488.5,229.2 489.6,200.9 490.7,192.1 491.8,205.9 493.0,242.4 494.1,259.5 495.2,276.8 496.3,242.0 497.4,229.4 498.6,208.1 499.7,187.3 500.8,219.9 501.9,217.7 503.0,257.1 504.2,291.5 505.3,279.6 506.4,261.2 507.5,211.6 508.6,180.5 509.8,194.1 510.9,237.6 512.0,259.7 513.1,282.0 514.2,262.5 515.4,226.2 516.5,243.0 517.6,211.8 518.7,214.9 519.8,238.0 521.0,235.4 522.1,273.7 523.2,275.5 524.3,270.1 525.4,241.8 526.6,204.5 527.7,185.0 528.8,203.0 529.9,255.5 531.0,294.4 532.2,304.2 533.3,225.9 534.4,189.4 535.5,168.8 536.6,188.9 537.8,260.3 538.9,265.1 540.0,282.4 541.1,270.6 542.2,233.7 543.4,220.6 544.5,199.5 545.6,177.7 546.7,204.0 547.8,257.6 549.0,270.7 550.1,304.5 551.2,262.4 552.3,197.6 553.4,198.4 554.6,183.0 555.7,225.1 556.8,282.9 557.9,283.2 559.0,276.8 560.2,244.2 561.3,218.5 562.4,218.3 563.5,226.4 564.6,217.1 565.8,239.0 566.9,245.8 568.0,244.9 569.1,261.9 570.2,206.2 571.4,210.1 572.5,223.3 573.6,238.3 574.7,275.6 575.8,262.3 577.0,252.8 578.1,240.5 579.2,231.4 580.3,219.7 581.4,234.4 582.6,225.0 583.7,238.2 584.8,269.2 585.9,251.4 587.0,262.2 588.2,227.2 589.3,204.0 590.4,207.4 591.5,193.3 592.6,234.4 593.8,274.5 594.9,288.2 596.0,283.7 597.1,246.5 598.2,200.2 599.4,195.7 600.5,206.6 601.6,204.0 602.7,250.0 603.8,252.4 605.0,258.8 606.1,282.4 607.2,227.9 608.3,210.4 609.4,189.9 610.6,198.5 611.7,247.4 612.8,284.5 613.9,302.1 615.0,282.6 616.2,238.0 617.3,181.3 618.4,190.7 619.5,209.4 620.6,270.5 621.8,303.6 622.9,259.0 624.0,243.9"/>
+<polyline class="en-line en-pot" points="64.0,368.0 65.1,300.6 66.2,246.1 67.4,204.1 68.5,163.9 69.6,222.2 70.7,250.0 71.8,270.4 73.0,298.4 74.1,269.5 75.2,247.4 76.3,233.7 77.4,205.6 78.6,212.4 79.7,254.4 80.8,262.2 81.9,287.2 83.0,270.2 84.2,220.6 85.3,228.6 86.4,203.5 87.5,233.7 88.6,259.2 89.8,237.5 90.9,258.6 92.0,250.8 93.1,249.9 94.2,259.1 95.4,244.8 96.5,218.1 97.6,249.8 98.7,262.1 99.8,273.6 101.0,295.2 102.1,241.3 103.2,236.9 104.3,214.8 105.4,202.9 106.6,248.0 107.7,254.1 108.8,276.9 109.9,277.5 111.0,251.8 112.2,240.5 113.3,237.3 114.4,219.2 115.5,236.6 116.6,254.3 117.8,247.8 118.9,290.2 120.0,273.0 121.1,244.9 122.2,225.6 123.4,172.1 124.5,205.6 125.6,252.9 126.7,284.5 127.8,309.7 129.0,272.0 130.1,226.7 131.2,216.9 132.3,218.5 133.4,227.9 134.6,278.2 135.7,272.3 136.8,283.6 137.9,281.4 139.0,220.2 140.2,221.0 141.3,193.5 142.4,198.7 143.5,256.0 144.6,286.0 145.8,314.3 146.9,291.3 148.0,217.0 149.1,167.4 150.2,182.7 151.4,212.3 152.5,293.7 153.6,310.4 154.7,278.0 155.8,285.3 157.0,228.6 158.1,198.9 159.2,198.6 160.3,196.9 161.4,261.6 162.6,307.0 163.7,308.6 164.8,287.4 165.9,236.0 167.0,193.3 168.2,208.9 169.3,230.2 170.4,255.1 171.5,296.7 172.6,265.7 173.8,256.1 174.9,243.3 176.0,214.9 177.1,242.8 178.2,222.9 179.4,228.8 180.5,248.1 181.6,255.5 182.7,282.1 183.8,268.6 185.0,224.6 186.1,201.4 187.2,219.6 188.3,227.7 189.4,283.1 190.6,281.5 191.7,249.3 192.8,251.7 193.9,206.4 195.0,219.6 196.2,224.4 197.3,218.3 198.4,256.5 199.5,279.6 200.6,299.9 201.8,298.2 202.9,254.7 204.0,205.8 205.1,209.9 206.2,222.9 207.4,271.4 208.5,316.1 209.6,283.4 210.7,279.2 211.8,226.9 213.0,185.2 214.1,212.6 215.2,214.2 216.3,259.2 217.4,286.3 218.6,279.6 219.7,265.8 220.8,237.0 221.9,202.4 223.0,210.6 224.2,249.5 225.3,257.7 226.4,294.9 227.5,263.6 228.6,240.7 229.8,234.7 230.9,192.0 232.0,216.1 233.1,219.8 234.2,238.1 235.4,278.4 236.5,286.2 237.6,280.5 238.7,258.6 239.8,212.3 241.0,182.8 242.1,229.2 243.2,258.8 244.3,304.7 245.4,315.2 246.6,259.9 247.7,237.9 248.8,185.0 249.9,178.9 251.0,213.5 252.2,236.3 253.3,287.0 254.4,304.3 255.5,298.3 256.6,276.0 257.8,236.2 258.9,193.5 260.0,201.6 261.1,235.9 262.2,274.5 263.4,323.0 264.5,290.2 265.6,270.3 266.7,230.8 267.8,178.1 269.0,205.4 270.1,211.4 271.2,256.6 272.3,293.3 273.4,277.8 274.6,264.8 275.7,244.0 276.8,212.4 277.9,211.5 279.0,242.4 280.2,241.3 281.3,282.4 282.4,275.0 283.5,240.8 284.6,246.8 285.8,197.8 286.9,199.8 288.0,212.7 289.1,220.5 290.2,268.0 291.4,289.9 292.5,280.3 293.6,252.9 294.7,217.6 295.8,193.0 297.0,247.8 298.1,281.2 299.2,295.7 300.3,304.7 301.4,248.9 302.6,237.7 303.7,214.0 304.8,205.8 305.9,240.5 307.0,254.1 308.2,290.0 309.3,293.6 310.4,268.6 311.5,226.2 312.6,211.8 313.8,215.9 314.9,245.5 316.0,273.1 317.1,250.2 318.2,265.9 319.4,248.4 320.5,240.5 321.6,238.5 322.7,204.8 323.8,221.6 325.0,233.0 326.1,258.3 327.2,277.6 328.3,269.9 329.4,245.1 330.6,215.9 331.7,201.3 332.8,216.5 333.9,271.9 335.0,281.9 336.2,288.7 337.3,256.4 338.4,215.0 339.5,245.0 340.6,224.8 341.8,231.2 342.9,255.9 344.0,254.4 345.1,284.9 346.2,296.5 347.4,263.1 348.5,221.8 349.6,213.0 350.7,202.9 351.8,241.3 353.0,279.4 354.1,282.5 355.2,297.3 356.3,244.1 357.4,228.7 358.6,210.7 359.7,192.0 360.8,235.7 361.9,254.1 363.0,272.2 364.2,285.3 365.3,270.1 366.4,230.8 367.5,228.3 368.6,222.5 369.8,235.6 370.9,276.9 372.0,258.5 373.1,269.4 374.2,248.4 375.4,220.8 376.5,245.5 377.6,227.8 378.7,231.9 379.8,254.8 381.0,255.5 382.1,270.2 383.2,274.4 384.3,230.2 385.4,192.5 386.6,210.3 387.7,224.8 388.8,296.9 389.9,319.5 391.0,277.1 392.2,243.6 393.3,176.2 394.4,188.1 395.5,220.7 396.6,256.8 397.8,288.1 398.9,277.9 400.0,262.7 401.1,260.8 402.2,258.5 403.4,224.9 404.5,238.8 405.6,227.9 406.7,243.9 407.8,287.3 409.0,269.3 410.1,271.5 411.2,234.9 412.3,216.7 413.4,224.6 414.6,222.9 415.7,240.5 416.8,250.0 417.9,260.2 419.0,264.2 420.2,262.3 421.3,231.2 422.4,224.1 423.5,231.6 424.6,230.9 425.8,278.7 426.9,266.6 428.0,255.1 429.1,243.6 430.2,195.7 431.4,208.6 432.5,223.4 433.6,250.2 434.7,277.4 435.8,282.9 437.0,267.1 438.1,261.5 439.2,246.3 440.3,209.1 441.4,227.5 442.6,220.0 443.7,267.5 444.8,325.6 445.9,301.6 447.0,275.4 448.2,208.5 449.3,176.8 450.4,190.5 451.5,235.6 452.6,274.0 453.8,285.9 454.9,288.2 456.0,256.8 457.1,242.1 458.2,210.3 459.4,211.5 460.5,232.3 461.6,249.7 462.7,289.4 463.8,280.6 465.0,279.7 466.1,241.7 467.2,192.4 468.3,189.4 469.4,200.4 470.6,254.6 471.7,293.1 472.8,298.2 473.9,266.0 475.0,230.0 476.2,199.2 477.3,203.8 478.4,265.6 479.5,280.5 480.6,298.0 481.8,272.4 482.9,227.9 484.0,224.8 485.1,198.6 486.2,209.6 487.4,223.6 488.5,255.0 489.6,283.3 490.7,292.0 491.8,278.3 493.0,241.5 494.1,224.7 495.2,207.0 496.3,242.2 497.4,254.6 498.6,276.0 499.7,297.0 500.8,263.9 501.9,266.6 503.0,226.9 504.2,192.3 505.3,204.4 506.4,222.7 507.5,272.5 508.6,303.7 509.8,290.1 510.9,246.3 512.0,224.4 513.1,201.9 514.2,221.5 515.4,258.1 516.5,240.8 517.6,272.4 518.7,269.3 519.8,245.8 521.0,248.9 522.1,210.1 523.2,208.6 524.3,213.8 525.4,242.2 526.6,279.7 527.7,299.2 528.8,281.3 529.9,228.4 531.0,189.7 532.2,179.4 533.3,258.4 534.4,294.6 535.5,315.5 536.6,295.4 537.8,223.3 538.9,219.1 540.0,201.4 541.1,213.4 542.2,250.5 543.4,263.5 544.5,284.6 545.6,306.5 546.7,280.3 547.8,226.2 549.0,213.6 550.1,179.2 551.2,221.6 552.3,286.8 553.4,285.5 554.6,301.3 555.7,259.0 556.8,200.9 557.9,200.9 559.0,207.1 560.2,239.9 561.3,265.6 562.4,265.8 563.5,257.6 564.6,267.1 565.8,245.0 566.9,238.2 568.0,239.3 569.1,221.7 570.2,278.2 571.4,273.9 572.5,260.7 573.6,245.9 574.7,208.2 575.8,221.9 577.0,231.1 578.1,243.6 579.2,252.5 580.3,264.5 581.4,249.6 582.6,259.2 583.7,246.0 584.8,214.5 585.9,232.9 587.0,221.6 588.2,257.0 589.3,280.1 590.4,276.5 591.5,291.1 592.6,249.6 593.8,209.5 594.9,195.8 596.0,200.1 597.1,237.5 598.2,284.1 599.4,288.5 600.5,277.4 601.6,280.3 602.7,233.8 603.8,231.7 605.0,225.4 606.1,201.2 607.2,256.4 608.3,273.5 609.4,294.3 610.6,285.7 611.7,236.5 612.8,199.6 613.9,181.8 615.0,201.3 616.2,246.0 617.3,303.1 618.4,293.3 619.5,274.9 620.6,213.4 621.8,180.0 622.9,225.3 624.0,239.9"/>
+<polyline class="en-line en-tot" points="64.0,116.7 65.1,115.9 66.2,116.0 67.4,116.1 68.5,115.5 69.6,116.2 70.7,116.1 71.8,115.9 73.0,116.3 74.1,115.9 75.2,116.0 76.3,116.1 77.4,115.9 78.6,115.9 79.7,116.3 80.8,115.9 81.9,116.2 83.0,116.3 84.2,115.6 85.3,116.3 86.4,115.7 87.5,116.0 88.6,116.3 89.8,115.7 90.9,116.2 92.0,115.9 93.1,116.0 94.2,116.1 95.4,116.2 96.5,115.7 97.6,116.2 98.7,116.1 99.8,115.9 101.0,116.5 102.1,115.7 103.2,116.2 104.3,116.0 105.4,115.7 106.6,116.3 107.7,115.9 108.8,116.1 109.9,116.1 111.0,116.0 112.2,116.0 113.3,116.1 114.4,115.9 115.5,116.0 116.6,116.2 117.8,115.7 118.9,116.3 120.0,116.1 121.1,116.0 122.2,116.2 123.4,115.5 124.5,116.0 125.6,116.1 126.7,116.0 127.8,116.3 129.0,116.0 130.1,115.9 131.2,115.9 132.3,116.1 133.4,115.8 134.6,116.3 135.7,115.9 136.8,116.1 137.9,116.4 139.0,115.6 140.2,116.3 141.3,115.8 142.4,115.8 143.5,116.2 144.6,116.0 145.8,116.3 146.9,116.2 148.0,115.9 149.1,115.7 150.2,116.0 151.4,115.7 152.5,116.4 153.6,116.2 154.7,115.8 155.8,116.4 157.0,115.8 158.1,115.9 159.2,116.0 160.3,115.6 161.4,116.1 162.6,116.2 163.7,116.1 164.8,116.2 165.9,116.0 167.0,115.8 168.2,116.0 169.3,116.0 170.4,115.9 171.5,116.4 172.6,115.8 173.8,116.0 174.9,116.1 176.0,115.6 177.1,116.3 178.2,115.8 179.4,116.0 180.5,116.1 181.6,115.9 182.7,116.3 183.8,116.1 185.0,115.9 186.1,115.8 187.2,116.2 188.3,115.7 189.4,116.4 190.6,116.1 191.7,115.8 192.8,116.3 193.9,115.6 195.0,116.1 196.2,116.1 197.3,115.7 198.4,116.1 199.5,116.0 200.6,116.1 201.8,116.2 202.9,116.0 204.0,115.8 205.1,116.1 206.2,115.8 207.4,116.0 208.5,116.4 209.6,115.7 210.7,116.3 211.8,116.0 213.0,115.6 214.1,116.3 215.2,115.7 216.3,116.1 217.4,116.2 218.6,116.0 219.7,116.1 220.8,116.1 221.9,115.8 223.0,115.8 224.2,116.3 225.3,115.7 226.4,116.4 227.5,115.9 228.6,115.9 229.8,116.3 230.9,115.6 232.0,116.2 233.1,115.9 234.2,115.9 235.4,116.2 236.5,116.1 237.6,116.1 238.7,116.2 239.8,116.0 241.0,115.6 242.1,116.2 243.2,115.9 244.3,116.2 245.4,116.4 246.6,115.7 247.7,116.2 248.8,115.8 249.9,115.8 251.0,116.1 252.2,115.8 253.3,116.2 254.4,116.1 255.5,116.1 256.6,116.1 257.8,116.1 258.9,115.8 260.0,115.9 261.1,116.1 262.2,115.8 263.4,116.5 264.5,115.9 265.6,116.1 266.7,116.2 267.8,115.6 269.0,116.2 270.1,115.8 271.2,116.0 272.3,116.3 273.4,116.0 274.6,116.0 275.7,116.1 276.8,115.9 277.9,115.8 279.0,116.3 280.2,115.8 281.3,116.3 282.4,116.2 283.5,115.7 284.6,116.4 285.8,115.7 286.9,116.0 288.0,116.1 289.1,115.8 290.2,116.1 291.4,116.1 292.5,116.1 293.6,116.1 294.7,116.1 295.8,115.6 297.0,116.2 298.1,116.2 299.2,116.0 300.3,116.4 301.4,115.7 302.6,116.1 303.7,116.0 304.8,115.8 305.9,116.2 307.0,115.9 308.2,116.2 309.3,116.1 310.4,116.2 311.5,115.9 312.6,116.0 313.8,116.0 314.9,116.0 316.0,116.4 317.1,115.8 318.2,116.3 319.4,115.9 320.5,116.0 321.6,116.2 322.7,115.8 323.8,116.2 325.0,115.9 326.1,116.1 327.2,116.2 328.3,116.1 329.4,116.1 330.6,116.0 331.7,115.9 332.8,115.8 333.9,116.3 335.0,116.0 336.2,116.3 337.3,116.1 338.4,115.6 339.5,116.4 340.6,115.9 341.8,116.0 342.9,116.2 344.0,115.9 345.1,116.2 346.2,116.2 347.4,116.1 348.5,115.9 349.6,116.1 350.7,115.8 351.8,116.1 353.0,116.3 354.1,115.9 355.2,116.5 356.3,115.8 357.4,116.2 358.6,116.1 359.7,115.7 360.8,116.3 361.9,116.0 363.0,116.1 364.2,116.2 365.3,116.2 366.4,115.9 367.5,116.1 368.6,116.0 369.8,115.9 370.9,116.4 372.0,115.8 373.1,116.3 374.2,116.1 375.4,115.7 376.5,116.3 377.6,115.9 378.7,116.0 379.8,116.2 381.0,115.9 382.1,116.1 383.2,116.3 384.3,116.0 385.4,115.8 386.6,116.1 387.7,115.7 388.8,116.3 389.9,116.3 391.0,115.9 392.2,116.3 393.3,115.6 394.4,116.0 395.5,116.0 396.6,116.0 397.8,116.3 398.9,116.0 400.0,116.0 401.1,116.0 402.2,116.3 403.4,115.8 404.5,116.3 405.6,115.9 406.7,115.9 407.8,116.4 409.0,115.8 410.1,116.3 411.2,115.9 412.3,115.9 413.4,116.1 414.6,115.9 415.7,116.1 416.8,116.0 417.9,116.0 419.0,116.0 420.2,116.2 421.3,115.9 422.4,116.0 423.5,116.2 424.6,115.7 425.8,116.4 426.9,116.0 428.0,116.0 429.1,116.3 430.2,115.7 431.4,116.1 432.5,116.0 433.6,116.0 434.7,116.1 435.8,116.2 437.0,116.0 438.1,116.1 439.2,116.2 440.3,115.7 441.4,116.3 442.6,115.7 443.7,116.0 444.8,116.5 445.9,115.9 447.0,116.3 448.2,115.8 449.3,115.8 450.4,115.9 451.5,116.1 452.6,116.2 453.8,116.1 454.9,116.2 456.0,115.9 457.1,116.3 458.2,115.9 459.4,116.0 460.5,116.1 461.6,115.8 462.7,116.3 463.8,115.9 465.0,116.2 466.1,116.1 467.2,115.8 468.3,116.0 469.4,115.8 470.6,116.1 471.7,116.2 472.8,116.2 473.9,116.0 475.0,116.0 476.2,116.0 477.3,115.8 478.4,116.4 479.5,116.0 480.6,116.2 481.8,116.2 482.9,115.8 484.0,116.2 485.1,115.8 486.2,116.1 487.4,115.9 488.5,116.1 489.6,116.1 490.7,116.1 491.8,116.2 493.0,115.9 494.1,116.2 495.2,115.8 496.3,116.2 497.4,116.0 498.6,116.0 499.7,116.3 500.8,115.8 501.9,116.3 503.0,116.0 504.2,115.8 505.3,116.0 506.4,115.9 507.5,116.1 508.6,116.2 509.8,116.2 510.9,115.9 512.0,116.1 513.1,116.0 514.2,116.0 515.4,116.4 516.5,115.8 517.6,116.2 518.7,116.2 519.8,115.9 521.0,116.3 522.1,115.8 523.2,116.1 524.3,115.9 525.4,116.1 526.6,116.2 527.7,116.2 528.8,116.3 529.9,115.9 531.0,116.1 532.2,115.6 533.3,116.3 534.4,116.0 535.5,116.2 536.6,116.3 537.8,115.7 538.9,116.2 540.0,115.8 541.1,116.0 542.2,116.2 543.4,116.0 544.5,116.1 545.6,116.2 546.7,116.2 547.8,115.8 549.0,116.2 550.1,115.7 551.2,116.0 552.3,116.4 553.4,115.9 554.6,116.3 555.7,116.2 556.8,115.8 557.9,116.1 559.0,115.9 560.2,116.1 561.3,116.1 562.4,116.1 563.5,116.0 564.6,116.2 565.8,116.0 566.9,116.0 568.0,116.2 569.1,115.6 570.2,116.4 571.4,116.0 572.5,116.1 573.6,116.2 574.7,115.8 575.8,116.2 577.0,115.9 578.1,116.1 579.2,116.0 580.3,116.2 581.4,115.9 582.6,116.2 583.7,116.1 584.8,115.8 585.9,116.3 587.0,115.8 588.2,116.2 589.3,116.1 590.4,115.9 591.5,116.3 592.6,116.0 593.8,115.9 594.9,116.0 596.0,115.9 597.1,116.0 598.2,116.2 599.4,116.1 600.5,116.0 601.6,116.3 602.7,115.8 603.8,116.1 605.0,116.2 606.1,115.6 607.2,116.4 608.3,115.9 609.4,116.2 610.6,116.2 611.7,115.9 612.8,116.1 613.9,115.8 615.0,116.0 616.2,115.9 617.3,116.4 618.4,116.0 619.5,116.3 620.6,115.9 621.8,115.6 622.9,116.3 624.0,115.8"/>
+<line class="en-line en-kin" x1="64" y1="18" x2="88" y2="18"/>
+<text class="en-label" x="94" y="22">kinetic</text>
+<line class="en-line en-pot" x1="167" y1="18" x2="191" y2="18"/>
+<text class="en-label" x="197" y="22">potential</text>
+<line class="en-line en-tot" x1="288" y1="18" x2="312" y2="18"/>
+<text class="en-label" x="318" y="22">total</text>
+</svg>
+<!-- energy-svg:end -->
+        <figcaption>Energies of the ethanol run above, relative to its starting potential energy: 1000 fs of NVE dynamics in 2000 steps of 0.5 fs, from the run's log file. Kinetic and potential energy exchange all the time (mean kinetic energy 322 meV, mean temperature 312 K), while the total stays within 3.1 meV and ends 2.3 meV above its start.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="commands" class="section section-alt">
+    <div class="wrap">
+      <h2>Choosing the forces</h2>
+      <p class="section-intro">The same input runs with any provider. Pick by what you need to see, and by what you can afford per step.</p>
+      <div class="card-grid">
+        <article class="card">
+          <h3>GFN-xTB</h3>
+          <p>Semi-empirical quantum forces for molecules and clusters, with bonds that can break and form. Fast: the ethanol run on this page took about 4 ms per step. Comes with the conda environment.</p>
+          <p class="card-link"><a href="manual.html#12-xtb-force-provider">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>Gaussian</h3>
+          <p>Ab initio and DFT forces with any method and basis set Gaussian offers, for the most accurate dynamics of small systems. Needs your own licensed Gaussian 16 or 09.</p>
+          <p class="card-link"><a href="manual.html#14-gaussian-force-provider">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>UFF</h3>
+          <p>A classical force field for molecules made of H, C, N, O, F, P, S, Cl, Br and I, with automatic atom typing (no aromatic types yet). Fast, but bonds cannot break.</p>
+          <p class="card-link"><a href="manual.html#11-uff-force-provider">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>Classical and harmonic</h3>
+          <p>Your own harmonic bonds and Lennard-Jones parameters, or a test potential, for teaching and for checking a setup before a costly run.</p>
+          <p class="card-link"><a href="manual.html#10-classical-force-provider">Manual</a></p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="checked" class="section">
+    <div class="wrap">
+      <h2>How it was checked</h2>
+      <p class="section-intro">gqteaMD is research software at version 0.8. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
+      <ul class="badge-key">
+        <li><span class="badge badge-test">Test</span> an automated test, run on GitHub at every change in an Oracle Linux 9 container with the exact tested environment</li>
+        <li><span class="badge badge-pre">Local test</span> an automated test that needs Gaussian, run on a machine that has it</li>
+        <li><span class="badge badge-report">Report</span> a measurement recorded without a pass rule</li>
+      </ul>
+
+      <div class="card-grid">
+        <article class="card">
+          <h3>Forces against the energy</h3>
+          <ul class="result-list">
+            <li>UFF forces against finite differences of the UFF energy (water, every component): within 5.5e-10 eV/&#8491; <span class="badge badge-test">Test</span></li>
+            <li>xtb executable forces against finite differences of its energy (water, GFN2-xTB, every component): within 5.8e-5 eV/&#8491; <span class="badge badge-test">Test</span></li>
+            <li>Gaussian forces against finite differences (water, HF/STO-3G): within 6.6e-5 eV/&#8491; <span class="badge badge-pre">Local test</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#18-testing">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>The two xTB paths</h3>
+          <ul class="result-list">
+            <li>xtb-python and the xtb executable on the same geometry: energies within 1.1e-6 eV, forces within 2.3e-8 eV/&#8491; <span class="badge badge-test">Test</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#12-xtb-force-provider">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>Dynamics</h3>
+          <ul class="result-list">
+            <li>Velocity Verlet conserves the total energy of a harmonic system <span class="badge badge-test">Test</span></li>
+            <li>The 1 ps ethanol run on this page: total energy within 3.1 meV over 2000 steps <span class="badge badge-report">Report</span></li>
+            <li>Maxwell-Boltzmann velocities hit the target temperature with zero total momentum; the Bussi thermostat drives a cold system to its target <span class="badge badge-test">Test</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#thermostat-nvt-temperature-control">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>Periodic box and Gaussian guess</h3>
+          <ul class="result-list">
+            <li>UFF with its neighbor list against all pairs, cutoff at half the box, atoms crossing the faces: identical forces <span class="badge badge-test">Test</span></li>
+            <li>Gaussian SCF from the previous step's orbitals against a fresh SCF, along water and benzene trajectories (B3LYP): energies within 4e-8 eV, with 20 to 30 % fewer SCF cycles <span class="badge badge-report">Report</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#14-gaussian-force-provider">Manual</a></p>
+        </article>
+      </div>
+
+      <aside id="limits" class="limits" aria-labelledby="limits-title">
+        <h3 id="limits-title">Known limitations</h3>
+        <ul>
+          <li>xTB and Gaussian see an isolated molecule or cluster: there is no periodic quantum calculation, so no condensed phase with xTB or Gaussian forces.</li>
+          <li>No barostat (NPT), no constraints, and no thermostat other than Bussi. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
+          <li>The xtb 6.7.1 of the environment (required by xtb-python) gives wrong GFN2-xTB and GFN1-xTB forces for an atom pair exactly along a Cartesian axis; it matters at most for the first step of such a starting geometry (fixed in xtb 6.8.0).</li>
+          <li>One process at a time: forces are not computed in parallel by gqteaMD itself (Gaussian and xTB use their own threads). Linux only.</li>
+        </ul>
+        <p>The full list is in the <a href="manual.html#20-current-limitations">manual</a>.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section id="install" class="section section-alt">
+    <div class="wrap install-grid">
+      <div>
+        <h2>Install</h2>
+        <ol class="steps">
+          <li>
+            <h3>Get the code</h3>
+            <p>In a Linux shell (on Windows: in WSL): <code>git clone https://github.com/AdemirCamargo57/gqteaMD.git</code>, then <code>cd gqteaMD</code>.</p>
+          </li>
+          <li>
+            <h3>Create the environment</h3>
+            <p><code>conda create -n gqteamd --file environment.lock.txt</code>, then <code>conda activate gqteamd</code>. The lock file gives the exact packages the tests ran with, xTB included.</p>
+          </li>
+          <li>
+            <h3>Install the program</h3>
+            <p><code>pip install -e . --no-deps</code>, and check it with <code>gqteaMD --version</code>.</p>
+          </li>
+          <li>
+            <h3>Run an example</h3>
+            <p><code>gqteaMD run examples/xtb_ethanol_nve.toml</code> repeats the run on this page in a few seconds.</p>
+          </li>
+        </ol>
+      </div>
+
+      <aside class="requirements" aria-labelledby="req-title">
+        <h3 id="req-title">Requirements</h3>
+        <ul>
+          <li>Linux, 64-bit. Tested on Oracle Linux 9 under WSL2, and on GitHub in an Oracle Linux 9 container.</li>
+          <li>conda (for example Miniforge). Python, NumPy, cclib, ASE, xtb and xtb-python all come from the lock file.</li>
+          <li>On Windows, use WSL2, and keep runs on the Linux disk, not under <code>/mnt/c</code>.</li>
+          <li>Gaussian 16 or 09 only for the Gaussian provider, installed and licensed separately.</li>
+        </ul>
+
+        <details class="source-install">
+          <summary>Install for development instead</summary>
+          <p>The loose environment of <code>environment.yml</code>, for changing the code:</p>
+<pre><code>conda env create -f environment.yml
+conda activate gqteamd-dev
+pip install -e . --no-deps
+python -m pytest</code></pre>
+          <p>Details are in the <a href="manual.html#2-installation">user manual</a> and the <a href="https://github.com/AdemirCamargo57/gqteaMD/blob/main/docs/development.md">developer guide</a>.</p>
+        </details>
+      </aside>
+    </div>
+  </section>
+
+  <section id="docs" class="section">
+    <div class="wrap docs-grid">
+      <div>
+        <h2>Learn to use it</h2>
+        <p>The <a href="manual.html">user manual</a> describes the installation on Linux and WSL, every input section and force provider, the thermostat, the output and restart files, and what to do when something goes wrong.</p>
+        <p class="download-links"><a href="manual.html">Read the manual online</a> · <a href="USER_MANUAL.md" download>Download it as Markdown (USER_MANUAL.md)</a></p>
+        <p>New to molecular dynamics or to the program? The <a href="student-guide.html">usage guide for students</a> walks through a first run and lists what to check before a result goes into a report or thesis.</p>
+        <p>Found a bug or have a request? <a href="https://github.com/AdemirCamargo57/gqteaMD/issues">Open an issue on GitHub</a>.</p>
+      </div>
+      <div>
+        <h2>Who makes it</h2>
+        <p>gqteaMD is developed by the <span lang="pt-BR">Grupo de Química Teórica e Estrutural de Anápolis</span> (gQTEA) at the State University of Goiás (UEG), Brazil, for research and graduate teaching in computational chemistry. Its companion program for excited-state dynamics is <a href="https://ademircamargo57.github.io/gqteaSHMD/">gqteashmd</a>.</p>
+        <ul class="team">
+          <li>Ademir J. Camargo</li>
+          <li>Valter H. C. Silva</li>
+          <li>Solemar S. Oliveira</li>
+          <li>Hamilton B. Napolitano</li>
+          <li>Luciano Ribeiro</li>
+          <li>Flavio O. Sanches</li>
+        </ul>
+        <p>gqteaMD was written by the gQTEA team with the help of an AI coding assistant (Claude, Anthropic); every result on this page comes from the program's tests and recorded runs.</p>
+        <p>Contact: <a href="mailto:ajc@ueg.br">ajc@ueg.br</a></p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p>gqteaMD is free software released under the <a href="https://github.com/AdemirCamargo57/gqteaMD/blob/main/LICENSE">MIT License</a>. © 2026 the gqteaMD developers, State University of Goiás.</p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

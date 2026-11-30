@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 from typing import Any
 
 import numpy as np
@@ -123,8 +124,23 @@ def _load_ase_xtb() -> tuple[type[Any], type[Any]]:
     return Atoms, XTB
 
 
+def _xtb_parameter_dir() -> Path | None:
+    """The environment's xtb parameter folder, when XTBPATH is unset and the folder exists.
+
+    GFN1 and GFN2 parameters are built into xtb, but GFN0-xTB reads param_gfn0-xtb.txt from
+    XTBPATH; the conda-forge xtb package installs it in <prefix>/share/xtb without setting XTBPATH.
+    """
+    if os.environ.get("XTBPATH"):
+        return None
+    folder = Path(sys.prefix) / "share" / "xtb"
+    return folder if (folder / "param_gfn0-xtb.txt").is_file() else None
+
+
 def _set_xtb_thread_environment(omp_num_threads: int | None) -> None:
-    """Set xTB thread controls in the current process before xtb-python is called."""
+    """Set xTB thread controls (and XTBPATH, see _xtb_parameter_dir) before xtb-python is called."""
+    parameter_dir = _xtb_parameter_dir()
+    if parameter_dir is not None:
+        os.environ["XTBPATH"] = str(parameter_dir)
     if omp_num_threads is not None:
         value = str(omp_num_threads)
         for name in XTB_THREAD_ENV_VARS:
@@ -132,13 +148,17 @@ def _set_xtb_thread_environment(omp_num_threads: int | None) -> None:
 
 
 def _environment_with_omp_num_threads(omp_num_threads: int | None) -> dict[str, str] | None:
-    """Build a subprocess environment with xTB thread controls set when configured."""
-    if omp_num_threads is None:
+    """Build a subprocess environment with xTB thread controls (and XTBPATH) set when needed."""
+    parameter_dir = _xtb_parameter_dir()
+    if omp_num_threads is None and parameter_dir is None:
         return None
     env = os.environ.copy()
-    value = str(omp_num_threads)
-    for name in XTB_THREAD_ENV_VARS:
-        env[name] = value
+    if parameter_dir is not None:
+        env["XTBPATH"] = str(parameter_dir)
+    if omp_num_threads is not None:
+        value = str(omp_num_threads)
+        for name in XTB_THREAD_ENV_VARS:
+            env[name] = value
     return env
 
 

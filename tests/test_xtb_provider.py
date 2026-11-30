@@ -246,18 +246,23 @@ def test_xtb_command_provider_runs_executable_and_parses_engrad(tmp_path, monkey
 # --- Real xTB (part of the conda environment; skipped where it is missing) ---------------
 
 def _water_system_and_state() -> tuple[System, State]:
-    """A slightly distorted water molecule, so the forces are not zero."""
+    """A slightly distorted water molecule, so the forces are not zero.
+
+    No atom pair lies along a Cartesian axis: xtb 6.7.1 (the conda-forge build that
+    xtb-python 22.1 requires) returns wrong GFN2/GFN1 gradients for an exactly axis-aligned
+    pair, a bug fixed in xtb 6.8.0 (see USER_MANUAL.md, xTB force provider).
+    """
     system = System(["O", "H", "H"], np.array([15.999, 1.008, 1.008]), Cell(20.0, 20.0, 20.0))
-    positions = np.array([[0.0, 0.0, 0.0], [0.99, 0.0, 0.0], [-0.26, 0.95, 0.0]])
+    positions = np.array([[0.02, -0.03, 0.01], [0.98, 0.11, -0.07], [-0.31, 0.92, 0.05]])
     state = State(positions=positions, velocities=np.zeros((3, 3)), forces=np.zeros((3, 3)))
     return system, state
 
 
 def _assert_forces_match_finite_difference(provider, step: float = 1.0e-3) -> None:
-    """Forces are minus the central finite-difference gradient of the energy."""
+    """Forces are minus the central finite-difference gradient of the energy, every component."""
     system, state = _water_system_and_state()
     forces = provider.compute(system, state).forces
-    for atom, axis in [(0, 0), (1, 0), (2, 1)]:
+    for atom, axis in [(atom, axis) for atom in range(3) for axis in range(3)]:
         energies = []
         for sign in (1.0, -1.0):
             displaced = state.positions.copy()
@@ -289,3 +294,43 @@ def test_real_xtb_python_matches_executable(tmp_path):
 
     assert from_python.energy == pytest.approx(from_command.energy, abs=1.0e-5)
     np.testing.assert_allclose(from_python.forces, from_command.forces, atol=1.0e-4)
+
+
+def test_xtbpath_points_at_the_environment_parameters(tmp_path, monkeypatch):
+    """Without XTBPATH, the runs get <prefix>/share/xtb when it holds the GFN0 parameters."""
+    from gqteaMD.forces import xtb as xtb_module
+
+    (tmp_path / "share" / "xtb").mkdir(parents=True)
+    (tmp_path / "share" / "xtb" / "param_gfn0-xtb.txt").write_text("", encoding="utf-8")
+    monkeypatch.setattr(xtb_module.sys, "prefix", str(tmp_path))
+    monkeypatch.delenv("XTBPATH", raising=False)
+
+    env = xtb_module._environment_with_omp_num_threads(None)
+    assert env is not None and env["XTBPATH"] == str(tmp_path / "share" / "xtb")
+
+    monkeypatch.setenv("XTBPATH", "/opt/my-xtb-params")
+    assert xtb_module._environment_with_omp_num_threads(None) is None
+
+
+def test_xtbpath_is_left_alone_without_the_parameter_folder(tmp_path, monkeypatch):
+    """Outside a conda environment with xtb, nothing is added."""
+    from gqteaMD.forces import xtb as xtb_module
+
+    monkeypatch.setattr(xtb_module.sys, "prefix", str(tmp_path))
+    monkeypatch.delenv("XTBPATH", raising=False)
+    assert xtb_module._environment_with_omp_num_threads(None) is None
+
+
+@pytest.mark.parametrize("method", ["GFN2-xTB", "GFN1-xTB", "GFN0-xTB", "GFN-FF"])
+def test_real_xtb_methods_run(method, tmp_path, monkeypatch):
+    """Every method name gqteaMD offers runs with the environment's xtb (GFN0 needs XTBPATH)."""
+    monkeypatch.chdir(tmp_path)  # xtb-python's GFN-FF writes gfnff_topo into the working directory
+    if shutil.which("xtb") is None:
+        pytest.skip("the xtb executable is not on PATH (it is part of the conda environment)")
+    system, state = _water_system_and_state()
+    result = XTBCommandForceProvider(command="xtb", method=method, workdir=tmp_path).compute(system, state)
+    assert np.isfinite(result.energy) and np.all(np.isfinite(result.forces))
+    if method != "GFN0-xTB":  # xtb-python 22.1 cannot construct a GFN0-xTB calculator
+        pytest.importorskip("xtb.ase.calculator")
+        in_process = XTBForceProvider(method=method).compute(system, state)
+        assert in_process.energy == pytest.approx(result.energy, abs=1.0e-4)

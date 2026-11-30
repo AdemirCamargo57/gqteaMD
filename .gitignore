@@ -9,3 +9,4 @@ examples/*_traj.xyz
 examples/*_md.log
 gaussian_steps/
 xtb_steps/
+gfnff_topo

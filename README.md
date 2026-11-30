@@ -1,5 +1,7 @@
 # gqteaMD
 
+**Website:** https://ademircamargo57.github.io/gqteaMD/ · Licence: MIT ([LICENSE](LICENSE))
+
 gqteaMD is a first-version molecular dynamics program built around velocity Verlet integration and modular force providers.
 
 The initial implementation supports:

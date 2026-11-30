@@ -63,6 +63,27 @@ afresh, writes the package versions as a notice annotation and runs the tests; i
 and never fails the workflow. Failures and drift versions are readable without a login as
 annotations: `https://api.github.com/repos/AdemirCamargo57/gqteaMD/check-runs/<job id>/annotations`.
 
+## The website
+`docs/` is the project website, served by GitHub Pages from `main` /docs
+(https://ademircamargo57.github.io/gqteaMD/). `index.html`, `student-guide.html`, `style.css`,
+`app.js` and `icon.svg` are written by hand; two parts are generated:
+
+- `manual.html` and its Markdown copy `docs/USER_MANUAL.md`, from `USER_MANUAL.md`. After every
+  change of the manual run `python tools/site/make_manual.py` and commit both files;
+  `tests/test_site.py` fails while they are stale (`--check` tells without writing).
+- `trajectory.json` (the 3D player) and the energy figure in `index.html`, from a real run of
+  `examples/xtb_ethanol_nve.toml`:
+  ```bash
+  mkdir -p ~/gqteaMD-runs/site_ethanol && cp examples/ethanol.xyz examples/xtb_ethanol_nve.toml ~/gqteaMD-runs/site_ethanol/
+  (cd ~/gqteaMD-runs/site_ethanol && gqteaMD run xtb_ethanol_nve.toml)
+  python tools/site/make_figures.py ~/gqteaMD-runs/site_ethanol --docs docs
+  ```
+  The figure carries its numbers as data attributes; the test checks that the captions in
+  `index.html` quote them, so update the captions when the numbers change.
+
+The numbers in the "How it was checked" cards are measured differences, not test bounds;
+re-measure them when the code they describe changes.
+
 ## Wheel for students
 ```bash
 conda activate gqteamd-dev
