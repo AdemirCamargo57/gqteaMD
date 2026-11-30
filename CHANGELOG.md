@@ -3,6 +3,8 @@
 All notable changes to gqteaMD. Versions follow [semantic versioning](https://semver.org/) in
 spirit: before 1.0, a minor version may change the input or the results.
 
+## Unreleased
+
 ## 0.9.0 — 2026-11-30
 
 The first release published on GitHub, with a wheel and the exact tested environment
