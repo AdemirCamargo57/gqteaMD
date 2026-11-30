@@ -99,7 +99,14 @@ re-measure them when the code they describe changes.
 5. `git tag -a vX.Y.Z -m "gqteaMD X.Y.Z"` on that commit; push the tag.
 6. On github.com, create the release from the tag: the CHANGELOG entry as text, and as assets
    only `~/release_check/X.Y.Z/dist/gqteamd-X.Y.Z-py3-none-any.whl` and `environment.lock.txt`.
-   The website's download button then points at it by itself (`docs/app.js`).
+   The website's download button then points at it by itself (`docs/app.js`). To paste the
+   notes, extract the entry from the tag:
+   `git show vX.Y.Z:CHANGELOG.md | awk '/^## X.Y.Z/{on=1; next} /^## /{if(on) exit} on'`.
+7. On `main`, set `version` to the next development version (for example `0.10.0.dev0` after
+   0.9.0), add an empty `## Unreleased` section to the top of `CHANGELOG.md`, run
+   `pip install -e . --no-deps`, and commit (`build: start X.Y.Z.dev0 after release ...`).
+   Installs from `main` then report a development version and cannot be mistaken for the
+   release. The next release starts from step 1 by turning `Unreleased` into its entry.
 
 ## Wheel for students
 ```bash
