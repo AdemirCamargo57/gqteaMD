@@ -3,7 +3,9 @@
 All notable changes to gqteaMD. Versions follow [semantic versioning](https://semver.org/) in
 spirit: before 1.0, a minor version may change the input or the results.
 
-## Unreleased
+## 0.10.0 — 2026-11-30
+
+Bond constraints for 1 fs time steps, and velocity and force trajectories from TOML runs.
 
 ### Added
 - Bond constraints with RATTLE: `[constraints] h_bonds = true` keeps every bond to hydrogen at

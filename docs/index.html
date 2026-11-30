@@ -43,7 +43,7 @@
         <div class="download">
           <a id="download-btn" class="btn-download" href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span id="download-label">Get gqteaMD 0.9.0</span>
+            <span id="download-label">Get gqteaMD 0.10.0</span>
           </a>
           <p class="download-meta" id="download-meta">Linux only (Oracle Linux, a cluster, or WSL2). Free and open source, MIT license.</p>
           <p class="download-links"><a href="https://github.com/AdemirCamargo57/gqteaMD/releases">Release notes and earlier versions</a></p>
@@ -258,7 +258,7 @@ log_interval = 1</code></pre>
   <section id="checked" class="section">
     <div class="wrap">
       <h2>How it was checked</h2>
-      <p class="section-intro">gqteaMD is research software at version 0.9. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
+      <p class="section-intro">gqteaMD is research software at version 0.10. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
       <ul class="badge-key">
         <li><span class="badge badge-test">Test</span> an automated test, run on GitHub at every change in an Oracle Linux 9 container with the exact tested environment</li>
         <li><span class="badge badge-pre">Local test</span> an automated test that needs Gaussian, run on a machine that has it</li>
@@ -322,19 +322,19 @@ log_interval = 1</code></pre>
         <ol class="steps">
           <li>
             <h3>Download the release</h3>
-            <p>From the <a href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">latest release</a>, download <code>environment.lock.txt</code> and the wheel, <code>gqteamd-0.9.0-py3-none-any.whl</code>.</p>
+            <p>From the <a href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">latest release</a>, download <code>environment.lock.txt</code> and the wheel, <code>gqteamd-0.10.0-py3-none-any.whl</code>.</p>
           </li>
           <li>
             <h3>Create the environment</h3>
-            <p>In a Linux shell (on Windows: in WSL): <code>conda create -n gqteamd-0.9.0 --file environment.lock.txt</code>, then <code>conda activate gqteamd-0.9.0</code>. The lock file gives the exact packages the release was tested with, xTB included.</p>
+            <p>In a Linux shell (on Windows: in WSL): <code>conda create -n gqteamd-0.10.0 --file environment.lock.txt</code>, then <code>conda activate gqteamd-0.10.0</code>. The lock file gives the exact packages the release was tested with, xTB included.</p>
           </li>
           <li>
             <h3>Install the program</h3>
-            <p><code>pip install --no-deps gqteamd-0.9.0-py3-none-any.whl</code>, and check it with <code>gqteaMD --version</code>.</p>
+            <p><code>pip install --no-deps gqteamd-0.10.0-py3-none-any.whl</code>, and check it with <code>gqteaMD --version</code>.</p>
           </li>
           <li>
             <h3>Run an example</h3>
-            <p>Download <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.9.0/examples/ethanol.xyz"><code>ethanol.xyz</code></a> and <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.9.0/examples/xtb_ethanol_nve.toml"><code>xtb_ethanol_nve.toml</code></a> into one folder; <code>gqteaMD run xtb_ethanol_nve.toml</code> repeats the run on this page in a few seconds.</p>
+            <p>Download <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.10.0/examples/ethanol.xyz"><code>ethanol.xyz</code></a> and <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.10.0/examples/xtb_ethanol_nve.toml"><code>xtb_ethanol_nve.toml</code></a> into one folder; <code>gqteaMD run xtb_ethanol_nve.toml</code> repeats the run on this page in a few seconds.</p>
           </li>
         </ol>
       </div>

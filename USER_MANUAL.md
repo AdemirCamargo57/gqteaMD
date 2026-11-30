@@ -119,15 +119,15 @@ wheel, `gqteamd-<version>-py3-none-any.whl`, and `environment.lock.txt`, the
 exact environment the release was tested with. Download both, then:
 
 ```bash
-conda create -n gqteamd-0.9.0 --file environment.lock.txt
-conda activate gqteamd-0.9.0
-pip install --no-deps gqteamd-0.9.0-py3-none-any.whl
+conda create -n gqteamd-0.10.0 --file environment.lock.txt
+conda activate gqteamd-0.10.0
+pip install --no-deps gqteamd-0.10.0-py3-none-any.whl
 gqteaMD --version
 ```
 
 The wheel does not contain the examples; take them from the `examples` folder of
 the repository at the release tag, for example the
-[examples of v0.9.0](https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples). What changed in
+[examples of v0.10.0](https://github.com/AdemirCamargo57/gqteaMD/tree/v0.10.0/examples). What changed in
 each release is in `CHANGELOG.md`.
 
 ### Install gqteaMD
