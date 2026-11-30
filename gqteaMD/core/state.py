@@ -48,8 +48,6 @@ class State:
     step: int = 0
     time_fs: float = 0.0
     image_flags: np.ndarray | None = None
-    active_state: int = 0
-    amplitudes: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         """Normalize array fields and create missing image flags."""
@@ -70,22 +68,10 @@ class State:
             if image_flags.shape != positions.shape:
                 raise ValueError("Image flags must have the same shape as positions")
 
-        if int(self.active_state) < 0:
-            raise ValueError("active_state must be a non-negative state index")
-        amplitudes = self.amplitudes
-        if amplitudes is not None:
-            amplitudes = np.asarray(amplitudes, dtype=complex)
-            if amplitudes.ndim != 1:
-                raise ValueError("Electronic amplitudes must be a 1D array of shape (nstates,)")
-            if int(self.active_state) >= amplitudes.shape[0]:
-                raise ValueError("active_state must index into the amplitude vector")
-
         object.__setattr__(self, "positions", positions)
         object.__setattr__(self, "velocities", velocities)
         object.__setattr__(self, "forces", forces)
         object.__setattr__(self, "image_flags", image_flags)
-        object.__setattr__(self, "active_state", int(self.active_state))
-        object.__setattr__(self, "amplitudes", amplitudes)
 
     def with_updates(self, **changes: object) -> "State":
         """Return a copy of this state with selected fields replaced."""

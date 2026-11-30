@@ -10,9 +10,9 @@ integration and swappable force providers. Force backends: `harmonic` (mock,
 for tests/dry runs), `classical` (harmonic bonds + Lennard-Jones), `uff` (a UFF
 subset), `xtb` (via xtb-python/ASE or the xTB executable), and `gaussian`
 (single-point forces). Temperature control is available via the Bussi (CSVR)
-thermostat for NVT; the default is NVE. Excited-state (nonadiabatic) dynamics use
-Tully fewest-switches surface hopping (`nonadiabatic/`), driven by a many-state
-electronic provider (`tully_model` analytic models, or `gaussian_td` TD-DFT).
+thermostat for NVT; the default is NVE. Scope is ground-state classical and quantum
+MD only: excited-state / surface-hopping dynamics live in the separate
+`gqteashmd` program and must not be added here.
 
 Python ≥3.11. Runtime deps: `numpy`, `cclib`. Optional `xtb` extra: `ase`, `xtb`.
 
@@ -22,7 +22,7 @@ Run everything from `c:\gqteaMD\venv\src`.
 
 - Install (editable, with dev tools): `python -m pip install -e .[dev]`
 - Optional xTB extra: `python -m pip install -e .[xtb]`
-- Tests: `python -m pytest` (currently 124 passing)
+- Tests: `python -m pytest` (currently 92 passing)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
 - Reinstall after `pyproject.toml` or entry-point changes (Windows venv):
@@ -32,8 +32,8 @@ Run everything from `c:\gqteaMD\venv\src`.
 
 Data flow: `cli.py`/`config.py` build a `System` + `State`, then
 `simulation/engine.py` runs the loop: each step calls the `Integrator`, which
-calls the `ForceProvider`; an optional `SurfaceHopper` and then an optional
-`Thermostat` are applied after the step; then outputs/restarts are written.
+calls the `ForceProvider`; an optional `Thermostat` is applied after the step;
+then outputs/restarts are written.
 
 - `core/`
   - `state.py` — immutable frozen dataclasses `System` (symbols, masses, cell)
@@ -48,12 +48,6 @@ calls the `ForceProvider`; an optional `SurfaceHopper` and then an optional
   `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
 - `integrators/velocity_verlet.py` — the NVE integrator.
 - `thermostats/` — `base.py` (`Thermostat` Protocol) + `bussi.py` (CSVR/NVT).
-- `nonadiabatic/` — Tully fewest-switches surface hopping. `base.py`
-  (`ElectronicResult` + `BaseElectronicProvider` adapting many-state results to
-  `ForceProvider`), `amplitudes.py` (pluggable propagators: local diabatization,
-  NAC vector), `decoherence.py` (none/SDM/ODC), `hopping.py` (`SurfaceHopper`
-  driver), `models.py` (analytic Tully models), `gaussian_td.py` (TD-DFT backend).
-  `State` carries `active_state` + complex `amplitudes`.
 - `io/` — `xyz.py` (XYZ + GEOMETRY frames), `restart.py` (NumPy `.npz` restart).
 - `simulation/engine.py` — `Simulation` loop, logging, restart writing.
 - `cli.py` — argparse + `_build_force_provider` / `_build_thermostat` builders.
