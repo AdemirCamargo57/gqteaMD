@@ -256,11 +256,23 @@ To restart from `GEOMETRY` plus the energies in `RESTART`, set:
 resume_from_GEOMETRY = true
 ```
 
-Direct XYZ runs can use the matching CLI flags:
+Velocities and forces at every saved step go to their own trajectories when you
+ask for them in `[output]` (one frame every `log_interval` steps):
+
+```toml
+[output]
+velocity_trajectory = "TRAJEC.vel"
+force_trajectory = "TRAJEC.for"
+```
+
+Direct XYZ runs use the matching CLI flags:
 
 ```bash
 gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --velocities trajectory.vel --forces trajectory.for
 ```
+
+When something fails, gqteaMD prints a one-line error; add `--traceback` to the
+same command to see the full Python traceback.
 
 ## Easy Gaussian Run From An XYZ File
 

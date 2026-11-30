@@ -91,6 +91,7 @@
 <ul>
 <li><a href="#gqteamd-runs-only-on-linux"><code>gqteaMD runs only on Linux</code></a></li>
 <li><a href="#gqteamd-command-not-found"><code>gqteaMD: command not found</code></a></li>
+<li><a href="#the-error-message-is-not-enough">The error message is not enough</a></li>
 <li><a href="#gaussian-command-fails">Gaussian command fails</a></li>
 <li><a href="#xtb-fails">xTB fails</a></li>
 <li><a href="#no-built-in-atomic-mass-for-element"><code>No built-in atomic mass for element</code></a></li>
@@ -141,8 +142,8 @@ bash Miniforge3-Linux-x86_64.sh
 <p>Accept the license, keep the default location (<code>~/miniforge3</code>), and let it
 initialize your shell. Open a new terminal afterwards.</p>
 <h3 id="install-a-release">Install A Release</h3>
-<p>Each release on GitHub
-(https://github.com/AdemirCamargo57/gqteaMD/releases) carries two files: the
+<p>Each <a href="https://github.com/AdemirCamargo57/gqteaMD/releases">release on GitHub</a>
+carries two files: the
 wheel, <code>gqteamd-&lt;version&gt;-py3-none-any.whl</code>, and <code>environment.lock.txt</code>, the
 exact environment the release was tested with. Download both, then:</p>
 <pre><code class="language-bash">conda create -n gqteamd-0.9.0 --file environment.lock.txt
@@ -151,8 +152,8 @@ pip install --no-deps gqteamd-0.9.0-py3-none-any.whl
 gqteaMD --version
 </code></pre>
 <p>The wheel does not contain the examples; take them from the <code>examples</code> folder of
-the repository at the release tag, for example
-https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples. What changed in
+the repository at the release tag, for example the
+<a href="https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples">examples of v0.9.0</a>. What changed in
 each release is in <code>CHANGELOG.md</code>.</p>
 <h3 id="install-gqteamd">Install gqteaMD</h3>
 <p>To change the code, or to use the newest version before it is released,
@@ -496,8 +497,14 @@ default), positions are written as continuous unwrapped coordinates, which is
 better for diffusion analysis but lets molecules drift outside the drawn cell.
 Wrapping is per-atom, so a molecule straddling a cell face is split across
 opposite sides.</li>
+<li><code>velocity_trajectory</code>: optional path of a velocity trajectory, one frame
+every <code>log_interval</code> steps (symbol, vx, vy, vz in angstrom/fs). Omit it (or
+leave it blank) to write no such file.</li>
+<li><code>force_trajectory</code>: optional path of a force trajectory, one frame every
+<code>log_interval</code> steps (symbol, Fx, Fy, Fz in eV/angstrom). Omit it (or leave
+it blank) to write no such file.</li>
 </ul>
-<p>Trajectory and log files are appended if they already exist.</p>
+<p>Trajectory, log, velocity and force files are appended if they already exist.</p>
 <p>The MD log automatically includes <code>CPU_s</code> in the seventh column. This is
 the elapsed time, in seconds, spent calculating the force and integration work
 for the logged step. There is no separate configuration option for this field;
@@ -1037,6 +1044,16 @@ snapshot with ten atom-line columns: symbol, x, y, z, vx, vy, vz, Fx, Fy, Fz.
 Positions are in angstrom, velocities are in angstrom/fs, and forces are in
 eV/angstrom.</p>
 <p>The legacy <code>pos.xyz</code>, <code>vel.xyz</code>, and <code>forces.xyz</code> files are no longer written.</p>
+<p>To follow the velocities or forces through the whole run, ask for a velocity
+or a force trajectory in <code>[output]</code>. Each frame has the XYZ layout (atom count,
+a comment with the step and time, then one line per atom) with three numbers
+per atom, and one frame is written every <code>log_interval</code> steps:</p>
+<pre><code class="language-toml">[output]
+trajectory = &quot;TRAJEC.xyz&quot;
+log_interval = 10
+velocity_trajectory = &quot;TRAJEC.vel&quot;
+force_trajectory = &quot;TRAJEC.for&quot;
+</code></pre>
 <p>For direct XYZ runs, use the matching command-line options:</p>
 <pre><code class="language-bash">gqteaMD run water.xyz --time-fs 10 --dt-fs 0.5 --velocities traj.vel --forces traj.for
 </code></pre>
@@ -1131,6 +1148,12 @@ gqteaMD --version
 <p>If the command is still missing, install gqteaMD into the environment from the
 project folder:</p>
 <pre><code class="language-bash">pip install -e . --no-deps
+</code></pre>
+<h3 id="the-error-message-is-not-enough">The error message is not enough</h3>
+<p>gqteaMD reports an error as one line, <code>gqteaMD: error: &lt;message&gt;</code>. To see where
+it happened, for example when reporting a bug, run the same command again with
+<code>--traceback</code>, which prints the full Python traceback instead:</p>
+<pre><code class="language-bash">gqteaMD run input.toml --traceback
 </code></pre>
 <h3 id="gaussian-command-fails">Gaussian command fails</h3>
 <p>Check that Gaussian works directly from the same terminal:</p>

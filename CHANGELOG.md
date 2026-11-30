@@ -5,6 +5,13 @@ spirit: before 1.0, a minor version may change the input or the results.
 
 ## Unreleased
 
+### Added
+- `[output] velocity_trajectory` and `force_trajectory` in TOML runs: velocity and force
+  trajectories, one frame every `log_interval` steps (until now only runs from an XYZ file
+  could write them, with `--velocities` and `--forces`).
+- `gqteaMD run ... --traceback` shows the full Python traceback of an error instead of the
+  one-line message, which now mentions the option.
+
 ## 0.9.0 — 2026-11-30
 
 The first release published on GitHub, with a wheel and the exact tested environment

@@ -47,6 +47,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
 - [19. Troubleshooting](#19-troubleshooting)
   - [`gqteaMD runs only on Linux`](#gqteamd-runs-only-on-linux)
   - [`gqteaMD: command not found`](#gqteamd-command-not-found)
+  - [The error message is not enough](#the-error-message-is-not-enough)
   - [Gaussian command fails](#gaussian-command-fails)
   - [xTB fails](#xtb-fails)
   - [`No built-in atomic mass for element`](#no-built-in-atomic-mass-for-element)
@@ -111,8 +112,8 @@ initialize your shell. Open a new terminal afterwards.
 
 ### Install A Release
 
-Each release on GitHub
-(https://github.com/AdemirCamargo57/gqteaMD/releases) carries two files: the
+Each [release on GitHub](https://github.com/AdemirCamargo57/gqteaMD/releases)
+carries two files: the
 wheel, `gqteamd-<version>-py3-none-any.whl`, and `environment.lock.txt`, the
 exact environment the release was tested with. Download both, then:
 
@@ -124,8 +125,8 @@ gqteaMD --version
 ```
 
 The wheel does not contain the examples; take them from the `examples` folder of
-the repository at the release tag, for example
-https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples. What changed in
+the repository at the release tag, for example the
+[examples of v0.9.0](https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples). What changed in
 each release is in `CHANGELOG.md`.
 
 ### Install gqteaMD
@@ -628,8 +629,14 @@ Fields:
   better for diffusion analysis but lets molecules drift outside the drawn cell.
   Wrapping is per-atom, so a molecule straddling a cell face is split across
   opposite sides.
+- `velocity_trajectory`: optional path of a velocity trajectory, one frame
+  every `log_interval` steps (symbol, vx, vy, vz in angstrom/fs). Omit it (or
+  leave it blank) to write no such file.
+- `force_trajectory`: optional path of a force trajectory, one frame every
+  `log_interval` steps (symbol, Fx, Fy, Fz in eV/angstrom). Omit it (or leave
+  it blank) to write no such file.
 
-Trajectory and log files are appended if they already exist.
+Trajectory, log, velocity and force files are appended if they already exist.
 
 The MD log automatically includes `CPU_s` in the seventh column. This is
 the elapsed time, in seconds, spent calculating the force and integration work
@@ -1281,6 +1288,19 @@ eV/angstrom.
 
 The legacy `pos.xyz`, `vel.xyz`, and `forces.xyz` files are no longer written.
 
+To follow the velocities or forces through the whole run, ask for a velocity
+or a force trajectory in `[output]`. Each frame has the XYZ layout (atom count,
+a comment with the step and time, then one line per atom) with three numbers
+per atom, and one frame is written every `log_interval` steps:
+
+```toml
+[output]
+trajectory = "TRAJEC.xyz"
+log_interval = 10
+velocity_trajectory = "TRAJEC.vel"
+force_trajectory = "TRAJEC.for"
+```
+
 For direct XYZ runs, use the matching command-line options:
 
 ```bash
@@ -1424,6 +1444,16 @@ project folder:
 
 ```bash
 pip install -e . --no-deps
+```
+
+### The error message is not enough
+
+gqteaMD reports an error as one line, `gqteaMD: error: <message>`. To see where
+it happened, for example when reporting a bug, run the same command again with
+`--traceback`, which prints the full Python traceback instead:
+
+```bash
+gqteaMD run input.toml --traceback
 ```
 
 ### Gaussian command fails

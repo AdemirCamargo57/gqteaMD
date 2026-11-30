@@ -130,13 +130,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Thermostat relaxation time in femtoseconds",
     )
     run_parser.add_argument("--bond-detection-scale", type=float, default=1.2, help="UFF bond detection scale")
+    run_parser.add_argument(
+        "--traceback",
+        action="store_true",
+        help="On an error, show the full Python traceback instead of a one-line message (for debugging)",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.command == "run":
             return run_command(args)
     except Exception as exc:
-        parser.exit(1, f"gqteaMD: error: {exc}\n")
+        if getattr(args, "traceback", False):
+            raise
+        parser.exit(1, f"gqteaMD: error: {exc} (run again with --traceback for details)\n")
     return 2
 
 
@@ -197,6 +204,8 @@ def run_config_command(config_path: str | Path) -> int:
     log = output_config.get("log", _default_log_name_from_config(config))
     log_interval = int(output_config.get("log_interval", 1))
     wrap_trajectory = _config_bool(output_config.get("wrap_trajectory", False))
+    velocity_trajectory = _optional_path(base_dir, output_config.get("velocity_trajectory"))
+    force_trajectory = _optional_path(base_dir, output_config.get("force_trajectory"))
     restart_interval = restart_config.get("interval")
 
     simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
@@ -205,6 +214,8 @@ def run_config_command(config_path: str | Path) -> int:
         trajectory_path=_resolve(base_dir, trajectory),
         log_path=_resolve(base_dir, log),
         geometry_path=_resolve(base_dir, "GEOMETRY"),
+        velocity_path=velocity_trajectory,
+        force_path=force_trajectory,
         log_interval=log_interval,
         restart_path=restart_path,
         restart_interval=None if restart_interval is None else int(restart_interval),
@@ -595,6 +606,13 @@ def _build_classical_force_provider(config: dict, symbols: list[str]) -> Classic
         cutoff_angstrom=None if cutoff is None else float(cutoff),
         exclude_bonded=exclude_bonded,
     )
+
+
+def _optional_path(base_dir: Path, value: object) -> Path | None:
+    """Resolve an optional output path from TOML; a missing or blank value means no file."""
+    if value is None or not str(value).strip():
+        return None
+    return _resolve(base_dir, str(value).strip())
 
 
 def _resolve(base_dir: Path, path: str | Path) -> Path:

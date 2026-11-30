@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from gqteaMD.cli import (
@@ -447,3 +448,92 @@ def test_uff_example_configs_build_providers():
         provider = _build_uff_force_provider(config["force_provider"])
 
         assert isinstance(provider, UFFForceProvider)
+
+
+def _write_two_atom_run(tmp_path, output_lines: str, steps: int = 4) -> Path:
+    """A short harmonic H2 run with the given [output] lines."""
+    (tmp_path / "h2.xyz").write_text("2\nh2\nH 0 0 0\nH 0.8 0 0\n", encoding="utf-8")
+    config_path = tmp_path / "run.toml"
+    config_path.write_text(
+        f"""
+[input]
+xyz = "h2.xyz"
+
+[cell]
+a = 10.0
+b = 10.0
+c = 10.0
+
+[dynamics]
+timestep_fs = 0.5
+steps = {steps}
+
+[force_provider]
+type = "harmonic"
+k_ev_per_angstrom2 = 1.0
+
+[output]
+trajectory = "traj.xyz"
+{output_lines}
+""",
+        encoding="utf-8",
+    )
+    return config_path
+
+
+def _frames(path: Path) -> list[tuple[str, list[list[float]]]]:
+    """(comment, rows of numbers) of every frame of an XYZ-like file."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    frames, i = [], 0
+    while i < len(lines):
+        natoms = int(lines[i])
+        rows = [[float(v) for v in line.split()[1:]] for line in lines[i + 2 : i + 2 + natoms]]
+        frames.append((lines[i + 1], rows))
+        i += 2 + natoms
+    return frames
+
+
+def test_toml_writes_velocity_and_force_trajectories(tmp_path):
+    """[output] velocity_trajectory and force_trajectory write frames at the log interval."""
+    config_path = _write_two_atom_run(
+        tmp_path,
+        'log_interval = 2\nvelocity_trajectory = "traj.vel"\nforce_trajectory = "out/traj.for"',
+    )
+    (tmp_path / "out").mkdir()
+
+    run_config_command(config_path)
+
+    velocities = _frames(tmp_path / "traj.vel")
+    forces = _frames(tmp_path / "out" / "traj.for")
+    positions = _frames(tmp_path / "traj.xyz")
+    assert [c.split()[0] for c, _ in velocities] == ["step=0", "step=2", "step=4"]
+    assert [c.split()[0] for c, _ in forces] == ["step=0", "step=2", "step=4"]
+    assert "units=angstrom/fs" in velocities[0][0] and "units=eV/angstrom" in forces[0][0]
+    # the velocity frames hold the same velocities as the trajectory's last three columns
+    for (_c, v_rows), (_c2, x_rows) in zip(velocities, positions):
+        np.testing.assert_allclose(v_rows, [row[3:6] for row in x_rows], atol=1e-7)
+    # the harmonic test provider ties each atom to the origin: F = -k x with k = 1 eV/angstrom^2
+    for (_c, f_rows), (_c2, x_rows) in zip(forces, positions):
+        np.testing.assert_allclose(f_rows, [[-v for v in row[0:3]] for row in x_rows], atol=1e-7)
+
+
+def test_toml_without_the_keys_writes_no_velocity_or_force_files(tmp_path):
+    """Both files are optional; blank values count as absent."""
+    config_path = _write_two_atom_run(tmp_path, 'velocity_trajectory = ""')
+
+    run_config_command(config_path)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["GEOMETRY", "h2.xyz", "h2_gqteaMD.log", "run.toml", "traj.xyz"]
+
+
+def test_errors_are_one_line_by_default_and_full_with_traceback(tmp_path, capsys):
+    """Without --traceback an error is one line (with a hint); with it, the exception propagates."""
+    missing = str(tmp_path / "missing.toml")
+    with pytest.raises(SystemExit) as exc_info:
+        main(["run", missing])
+    assert exc_info.value.code == 1
+    error = capsys.readouterr().err
+    assert error.startswith("gqteaMD: error: ") and "--traceback" in error and len(error.strip().splitlines()) == 1
+
+    with pytest.raises(FileNotFoundError):
+        main(["run", missing, "--traceback"])
