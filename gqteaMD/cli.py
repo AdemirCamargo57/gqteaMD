@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import sys
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version as _package_version
 from pathlib import Path
 
@@ -12,9 +13,10 @@ import numpy as np
 
 from gqteaMD.config import load_config
 from gqteaMD.core.cell import Cell
+from gqteaMD.core.constraints import BondConstraint, Rattle, bond_length, detect_h_bond_constraints
 from gqteaMD.core.masses import masses_for_symbols
 from gqteaMD.core.state import State, System
-from gqteaMD.core.velocities import maxwell_boltzmann_velocities
+from gqteaMD.core.velocities import initial_velocities
 from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicBond, LennardJonesType
 from gqteaMD.forces.gaussian import GaussianForceProvider
 from gqteaMD.forces.mock import HarmonicForceProvider
@@ -131,6 +133,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     run_parser.add_argument("--bond-detection-scale", type=float, default=1.2, help="UFF bond detection scale")
     run_parser.add_argument(
+        "--constrain-h-bonds",
+        dest="constrain_h_bonds",
+        action="store_true",
+        help="Keep every bond to hydrogen at its starting length (RATTLE), which allows about 1 fs time steps",
+    )
+    run_parser.add_argument(
         "--traceback",
         action="store_true",
         help="On an error, show the full Python traceback instead of a one-line message (for debugging)",
@@ -172,29 +180,34 @@ def run_config_command(config_path: str | Path) -> int:
     if _restart_bool(restart_config, "resume_from_GEOMETRY", "resume_from_outputs"):
         system, state = _read_output_restart(config, base_dir, restart_path)
         symbols = system.symbols
+        system = replace(system, constraints=_constraints_from_config(config, base_dir, system, state.positions))
     elif _restart_bool(restart_config, "resume_from_RESTART", "resume"):
         system, state = read_restart(restart_path)
         symbols = system.symbols
+        system = replace(system, constraints=_constraints_from_config(config, base_dir, system, state.positions))
     else:
         xyz_path = _resolve(base_dir, config["input"]["xyz"])
         symbols, positions, _comment = read_xyz(xyz_path)
         cell_config = config["cell"]
         cell = Cell(float(cell_config["a"]), float(cell_config["b"]), float(cell_config["c"]))
         system = System(symbols=symbols, masses=np.array(masses_for_symbols(symbols)), cell=cell)
+        system = replace(system, constraints=_constraints_from_config(config, base_dir, system, positions))
 
         velocities = np.zeros_like(positions)
         if "velocities" in config:
             velocities = np.array(config["velocities"], dtype=float)
         elif config.get("dynamics", {}).get("temperature_K") is not None:
             dyn = config["dynamics"]
-            velocities = maxwell_boltzmann_velocities(
-                system.masses,
+            velocities = initial_velocities(
+                system,
+                positions,
                 float(dyn["temperature_K"]),
                 seed=None if dyn.get("seed") is None else int(dyn["seed"]),
                 remove_com=_config_bool(dyn.get("remove_com_motion", True)),
             )
 
         state = State(positions=positions, velocities=velocities, forces=np.zeros_like(positions))
+    state = _onto_constraints(system, state)
     dynamics_config = config["dynamics"]
     integrator = VelocityVerletIntegrator(float(dynamics_config["timestep_fs"]))
     thermostat = _build_thermostat(dynamics_config)
@@ -242,11 +255,15 @@ def run_xyz_command(args: argparse.Namespace) -> int:
         cell = Cell(args.cell[0], args.cell[1], args.cell[2])
 
     system = System(symbols=symbols, masses=np.array(masses_for_symbols(symbols)), cell=cell)
+    if getattr(args, "constrain_h_bonds", False):
+        system = replace(system, constraints=tuple(detect_h_bond_constraints(symbols, cell, positions)))
     if args.temperature is not None:
-        velocities = maxwell_boltzmann_velocities(system.masses, args.temperature, seed=args.seed)
+        velocities = initial_velocities(system, positions, args.temperature, seed=args.seed)
     else:
         velocities = np.zeros_like(positions)
-    state = State(positions=positions, velocities=velocities, forces=np.zeros_like(positions))
+    state = _onto_constraints(
+        system, State(positions=positions, velocities=velocities, forces=np.zeros_like(positions))
+    )
     integrator = VelocityVerletIntegrator(args.timestep_fs)
     thermostat = _build_thermostat_from_args(args)
     force_provider = _build_quick_force_provider(args, base_dir)
@@ -606,6 +623,56 @@ def _build_classical_force_provider(config: dict, symbols: list[str]) -> Classic
         cutoff_angstrom=None if cutoff is None else float(cutoff),
         exclude_bonded=exclude_bonded,
     )
+
+
+def _constraints_from_config(
+    config: dict, base_dir: Path, system: System, positions: np.ndarray
+) -> tuple[BondConstraint, ...]:
+    """Build the bond constraints of the TOML [constraints] section.
+
+    The lengths come from the starting geometry of the input XYZ file (also when resuming, if
+    the file is still named and has the same atoms), else from ``positions``; an explicit
+    ``length_angstrom`` overrides that. ``h_bonds = true`` adds every bond to hydrogen.
+    """
+    section = config.get("constraints")
+    if not section:
+        return ()
+    reference = positions
+    xyz = config.get("input", {}).get("xyz")
+    if xyz is not None and _resolve(base_dir, xyz).is_file():
+        xyz_symbols, xyz_positions, _comment = read_xyz(_resolve(base_dir, xyz))
+        if xyz_symbols == list(system.symbols):
+            reference = xyz_positions
+
+    by_pair: dict[tuple[int, int], BondConstraint] = {}
+    if _config_bool(section.get("h_bonds", False)):
+        scale = float(section.get("bond_detection_scale", 1.2))
+        for constraint in detect_h_bond_constraints(system.symbols, system.cell, reference, scale):
+            by_pair[constraint.pair] = constraint
+    for entry in section.get("bonds", []):
+        atoms = entry.get("atoms") if isinstance(entry, dict) else None
+        if atoms is None or len(atoms) != 2:
+            raise ValueError("[constraints] bonds entries must be tables like { atoms = [0, 1] }")
+        i, j = int(atoms[0]), int(atoms[1])
+        if not (0 <= i < system.natoms and 0 <= j < system.natoms):
+            raise ValueError(
+                f"[constraints] bond {i}-{j} names an atom beyond the {system.natoms} atoms (indices start at 0)"
+            )
+        length = entry.get("length_angstrom")
+        length = bond_length(system.cell, reference, i, j) if length is None else float(length)
+        constraint = BondConstraint(i, j, length)
+        by_pair[constraint.pair] = constraint
+    return tuple(by_pair[pair] for pair in sorted(by_pair))
+
+
+def _onto_constraints(system: System, state: State) -> State:
+    """Bring the starting positions and velocities onto the bond constraints (no-op without)."""
+    if not system.constraints:
+        return state
+    positions, velocities = Rattle(system.constraints).satisfy(
+        system.cell, system.masses, state.positions, state.velocities
+    )
+    return state.with_updates(positions=positions, velocities=velocities)
 
 
 def _optional_path(base_dir: Path, value: object) -> Path | None:

@@ -192,7 +192,7 @@ class Simulation:
         kinetic = self.state.kinetic_energy(self.system.masses)
         potential = float(np.nan if self.state.energy is None else self.state.energy)
         total = kinetic + potential if self.state.total_energy is None else self.state.total_energy
-        temperature = self.state.temperature(self.system.masses)
+        temperature = self.state.temperature(self.system.masses, self.system.degrees_of_freedom)
         line = (
             f"{self.state.step:8d} {self.state.time_fs:16.8f} {potential:16.8f}"
             f" {kinetic:16.8f} {total:16.8f} {temperature:16.8f} {calculation_time_s:16.8f}\n"

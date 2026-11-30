@@ -68,6 +68,7 @@
 <li><a href="#output"><code>[output]</code></a></li>
 <li><a href="#restart"><code>[restart]</code></a></li>
 <li><a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a></li>
+<li><a href="#constraints-bond-constraints"><code>[constraints]</code> (Bond Constraints)</a></li>
 </ul>
 </li>
 <li><a href="#9-harmonic-force-provider">9. Harmonic Force Provider</a></li>
@@ -581,11 +582,71 @@ velocities and the thermostat noise reproducible.</li>
 expected: the thermostat is doing work on the system to control temperature.</li>
 <li>The thermostat rescales every velocity by the same factor, so a system that
 started with zero center-of-mass momentum keeps it.</li>
-<li>The reported temperature uses <code>3N - 3</code> degrees of freedom, the same
-convention used to define the thermostat target.</li>
+<li>The reported temperature uses <code>3N - 3</code> degrees of freedom (minus one per bond
+constraint, see below), the same convention used to define the thermostat target.</li>
 </ul>
 <p>Direct XYZ runs enable the same thermostat with command-line flags:</p>
 <pre><code class="language-bash">gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
+</code></pre>
+<h3 id="constraints-bond-constraints"><code>[constraints]</code> (Bond Constraints)</h3>
+<p>The fastest motions in a molecule are the stretches of bonds to hydrogen (about
+9-11 fs per period), and they set the time step: 0.5 fs without constraints.
+Keeping those bonds at a fixed length removes them, so a time step of about 1 fs
+conserves the energy as well as 0.5 fs did without constraints. For xTB and
+Gaussian, where every step is a quantum calculation, that halves the cost of a
+run.</p>
+<pre><code class="language-toml">[dynamics]
+timestep_fs = 1.0
+steps = 1000
+
+[constraints]
+h_bonds = true
+</code></pre>
+<p>Fields:</p>
+<ul>
+<li>
+<p><code>h_bonds</code>: when <code>true</code>, every bond to hydrogen is constrained. Bonds are found
+in the starting geometry: two atoms are bonded when their distance is at most
+<code>bond_detection_scale</code> times the sum of their covalent radii (Cordero et al.,
+for every element). Default: <code>false</code>.</p>
+</li>
+<li>
+<p><code>bond_detection_scale</code>: the factor above. Default: <code>1.2</code>.</p>
+</li>
+<li>
+<p><code>bonds</code>: optional list of further constrained pairs, by atom index (starting
+at 0), each with an optional length; it also overrides the length of an
+<code>h_bonds</code> pair:</p>
+<pre><code class="language-toml">[constraints]
+h_bonds = true
+bonds = [ { atoms = [0, 1] }, { atoms = [1, 2], length_angstrom = 1.43 } ]
+</code></pre>
+</li>
+</ul>
+<p>How it works and what to know:</p>
+<ul>
+<li><strong>The lengths</strong> are the bond lengths of the input XYZ geometry, so start from an
+optimized structure, optimized with the same method you run the dynamics with.
+An explicit <code>length_angstrom</code> overrides that; the starting positions are then
+moved onto the constraint before the first step. A resumed run takes the lengths
+from the same input file again.</li>
+<li><strong>The algorithm</strong> is RATTLE, the constrained form of velocity Verlet: after each
+position update SHAKE iterations restore every bond length (to a relative
+1e-8), and after each velocity update the velocity along every constrained bond
+is removed. The constraint forces conserve momentum and do no work, so in NVE
+<code>total_eV</code> is conserved as without constraints.</li>
+<li><strong>The temperature</strong> counts <code>3N - 3 - N_constraints</code> degrees of freedom: each
+constraint removes one. The initial velocities (<code>temperature_K</code>), the reported
+temperature and the Bussi thermostat all use this count.</li>
+<li><strong>Measured</strong> (ethanol, GFN2-xTB, 500 fs of NVE started at 600 K): the total
+energy stayed within 3.0 meV at 0.5 fs without constraints, 11.4 meV at 1 fs
+without constraints, and 4.1 meV at 1 fs with its six X-H bonds constrained.</li>
+<li>The constrained bonds no longer vibrate, so their stretching frequencies are
+missing from vibrational spectra computed from the trajectory. Constrain only
+what you do not need to see.</li>
+</ul>
+<p>For direct XYZ runs, <code>--constrain-h-bonds</code> does the same as <code>h_bonds = true</code>:</p>
+<pre><code class="language-bash">gqteaMD run ethanol.xyz --dt-fs 1.0 --time-fs 1000 --force-provider xtb --temperature 300 --constrain-h-bonds
 </code></pre>
 <h2 id="9-harmonic-force-provider">9. Harmonic Force Provider</h2>
 <p>The harmonic force provider is mainly for testing the program without Gaussian.</p>
@@ -1100,7 +1161,8 @@ temperature: kelvin
 where <code>N</code> is the number of atoms. The three subtracted degrees of freedom
 account for overall center-of-mass translation, matching the convention used by
 common MD codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. A
-single atom therefore reports a temperature of zero.</p>
+single atom therefore reports a temperature of zero. Each bond constraint
+(<code>[constraints]</code>) removes one more degree of freedom: <code>3N - 3 - N_constraints</code>.</p>
 <h2 id="18-testing">18. Testing</h2>
 <p>Run the test suite from the project folder, with the environment active:</p>
 <pre><code class="language-bash">conda activate gqteamd
@@ -1195,7 +1257,8 @@ are case-sensitive: first letter upper case, second letter lower case.</p>
 <li>Barostats.</li>
 <li>Thermostats other than Bussi (CSVR), such as Nose-Hoover or Berendsen.</li>
 <li>Classical dihedral and Coulomb force-field terms.</li>
-<li>Constraints.</li>
+<li>Constraints other than fixed bond lengths (angles, rigid groups); bond
+constraints are available (<code>[constraints]</code>).</li>
 <li>Standard force-field topology readers.</li>
 <li>Neighbor lists for large classical simulations.</li>
 <li>Native periodic quantum backend.</li>

@@ -41,7 +41,7 @@ class BussiThermostat:
     def apply(self, system: System, state: State) -> State:
         """Rescale velocities toward the canonical target temperature."""
         masses = system.masses
-        ndeg = 3 * system.natoms - 3
+        ndeg = system.degrees_of_freedom  # 3N - 3, minus one per bond constraint
         if ndeg <= 0:
             return state
         kinetic = state.kinetic_energy(masses)

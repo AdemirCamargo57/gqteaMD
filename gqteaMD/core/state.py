@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from gqteaMD.core.cell import Cell
+from gqteaMD.core.constraints import BondConstraint
 from gqteaMD.core.units import (
     BOLTZMANN_EV_PER_K,
     EV_PER_ANGSTROM_PER_AMU_TO_ANGSTROM_PER_FS2,
@@ -15,25 +16,44 @@ from gqteaMD.core.units import (
 
 @dataclass(frozen=True)
 class System:
-    """Immutable atom labels, masses, and cell shared by an MD run."""
+    """Immutable atom labels, masses, cell and bond constraints shared by an MD run."""
 
     symbols: list[str]
     masses: np.ndarray
     cell: Cell
+    constraints: tuple[BondConstraint, ...] = field(default=())
 
     def __post_init__(self) -> None:
-        """Normalize and validate the mass array."""
+        """Normalize and validate the mass array and the constraints."""
         masses = np.asarray(self.masses, dtype=float)
         if masses.shape != (len(self.symbols),):
             raise ValueError("Mass array shape must be (natoms,)")
         if np.any(masses <= 0):
             raise ValueError("All atomic masses must be positive")
         object.__setattr__(self, "masses", masses)
+        constraints = tuple(self.constraints)
+        pairs = [c.pair for c in constraints]
+        if len(set(pairs)) != len(pairs):
+            raise ValueError("Two constraints name the same pair of atoms")
+        for constraint in constraints:
+            if max(constraint.pair) >= len(self.symbols):
+                raise ValueError(
+                    f"Constraint {constraint.atom_i}-{constraint.atom_j} names an atom beyond the "
+                    f"{len(self.symbols)} atoms (indices start at 0)"
+                )
+        if constraints and 3 * len(self.symbols) - 3 - len(constraints) <= 0:
+            raise ValueError("The constraints leave no degree of freedom to move")
+        object.__setattr__(self, "constraints", constraints)
 
     @property
     def natoms(self) -> int:
         """Return the number of atoms in the system."""
         return len(self.symbols)
+
+    @property
+    def degrees_of_freedom(self) -> int:
+        """Kinetic degrees of freedom: 3N - 3 (centre-of-mass motion removed) minus one per constraint."""
+        return max(3 * self.natoms - 3 - len(self.constraints), 0)
 
 
 @dataclass(frozen=True)
@@ -89,16 +109,17 @@ class State:
             / EV_PER_ANGSTROM_PER_AMU_TO_ANGSTROM_PER_FS2
         )
 
-    def temperature(self, masses: np.ndarray) -> float:
+    def temperature(self, masses: np.ndarray, degrees_of_freedom: int | None = None) -> float:
         """Estimate instantaneous temperature from the kinetic energy.
 
         The kinetic degrees of freedom exclude the three center-of-mass
         translations (``3N - 3``), matching the convention used by common MD
-        codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. For a
-        single atom there are no internal degrees of freedom, so the
-        temperature is reported as zero.
+        codes and by gqteaMD's Maxwell-Boltzmann velocity initialization. With
+        bond constraints, pass ``System.degrees_of_freedom`` (``3N - 3`` minus one
+        per constraint). For a single atom there are no internal degrees of
+        freedom, so the temperature is reported as zero.
         """
-        dof = 3 * len(masses) - 3
+        dof = 3 * len(masses) - 3 if degrees_of_freedom is None else int(degrees_of_freedom)
         if dof <= 0:
             return 0.0
         return 2.0 * self.kinetic_energy(masses) / (dof * BOLTZMANN_EV_PER_K)

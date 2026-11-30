@@ -130,6 +130,25 @@ Direct XYZ runs use the matching flags:
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
 ```
 
+## Bond Constraints (1 fs Time Steps)
+
+The stretches of bonds to hydrogen are the fastest motions and limit the time
+step to about 0.5 fs. Keeping those bonds at their starting length (RATTLE)
+allows about 1 fs, which halves the number of xTB or Gaussian calculations:
+
+```toml
+[dynamics]
+timestep_fs = 1.0
+
+[constraints]
+h_bonds = true
+```
+
+The lengths come from the input geometry (start from an optimized structure);
+`bonds = [ { atoms = [0, 1], length_angstrom = 1.43 } ]` adds other pairs. The
+temperature counts `3N - 3` minus one degree of freedom per constraint. Direct
+XYZ runs use `--constrain-h-bonds`.
+
 ## Classical Run
 
 The simple classical molecular dynamics provider supports harmonic bonds and

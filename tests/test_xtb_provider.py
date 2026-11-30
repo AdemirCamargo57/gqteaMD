@@ -1,5 +1,6 @@
 """Tests for the optional xTB force provider."""
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -245,6 +246,16 @@ def test_xtb_command_provider_runs_executable_and_parses_engrad(tmp_path, monkey
 
 # --- Real xTB (part of the conda environment; skipped where it is missing) ---------------
 
+def _require_xtb_python() -> None:
+    """Skip unless xtb-python is installed, without importing it.
+
+    Importing xtb here would start OpenMP before the provider sets OMP_NUM_THREADS, and xtb
+    would then use every core: about 10 times slower for these small molecules.
+    """
+    if importlib.util.find_spec("xtb") is None or importlib.util.find_spec("ase") is None:
+        pytest.skip("xtb-python and ASE are not installed (they are part of the conda environment)")
+
+
 def _water_system_and_state() -> tuple[System, State]:
     """A slightly distorted water molecule, so the forces are not zero.
 
@@ -283,7 +294,7 @@ def test_real_xtb_executable_forces_match_finite_difference(tmp_path):
 def test_real_xtb_python_matches_executable(tmp_path):
     """xtb-python through ASE and the xtb executable agree on GFN2-xTB energy and forces."""
     pytest.importorskip("ase")
-    pytest.importorskip("xtb.ase.calculator")
+    _require_xtb_python()
     if shutil.which("xtb") is None:
         pytest.skip("the xtb executable is not on PATH (it is part of the conda environment)")
     system, state = _water_system_and_state()
@@ -331,6 +342,36 @@ def test_real_xtb_methods_run(method, tmp_path, monkeypatch):
     result = XTBCommandForceProvider(command="xtb", method=method, workdir=tmp_path).compute(system, state)
     assert np.isfinite(result.energy) and np.all(np.isfinite(result.forces))
     if method != "GFN0-xTB":  # xtb-python 22.1 cannot construct a GFN0-xTB calculator
-        pytest.importorskip("xtb.ase.calculator")
+        _require_xtb_python()
         in_process = XTBForceProvider(method=method).compute(system, state)
         assert in_process.energy == pytest.approx(result.energy, abs=1.0e-4)
+
+
+def test_real_xtb_dynamics_with_constrained_h_bonds_at_1_fs(tmp_path, monkeypatch):
+    """GFN2-xTB ethanol, 100 fs at 1 fs with every X-H bond constrained: bonds kept, energy conserved."""
+    _require_xtb_python()
+    monkeypatch.chdir(tmp_path)  # xtb-python writes scratch files into the working directory
+    from dataclasses import replace
+    from pathlib import Path
+
+    from gqteaMD.core.constraints import Rattle, detect_h_bond_constraints
+    from gqteaMD.core.masses import masses_for_symbols
+    from gqteaMD.core.velocities import initial_velocities
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.io.xyz import read_xyz
+
+    symbols, positions, _comment = read_xyz(Path(__file__).resolve().parents[1] / "examples" / "ethanol.xyz")
+    cell = Cell(20.0, 20.0, 20.0)
+    system = System(symbols, np.array(masses_for_symbols(symbols)), cell)
+    system = replace(system, constraints=tuple(detect_h_bond_constraints(symbols, cell, positions)))
+    provider = XTBForceProvider(omp_num_threads=1)
+    state = State(positions, initial_velocities(system, positions, 600.0, seed=2026), np.zeros_like(positions))
+    result = provider.compute(system, state)
+    state = state.with_updates(forces=result.forces, energy=result.energy)
+    integrator = VelocityVerletIntegrator(1.0)
+    totals = []
+    for _ in range(100):
+        state = integrator.step(system, state, provider)
+        totals.append(state.kinetic_energy(system.masses) + state.energy)
+        assert Rattle(system.constraints).max_length_error(cell, state.unwrapped_positions(cell)) < 1.0e-7
+    assert (max(totals) - min(totals)) * 1000.0 < 10.0  # meV; kinetic energy is about 300 meV

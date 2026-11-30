@@ -92,6 +92,7 @@ gqteaMD run xtb_ethanol_nve.toml</code></pre>
       <h2>Running the dynamics</h2>
       <h3>The time step</h3>
       <p>The fastest motion sets the time step. With hydrogen atoms, the C-H and O-H stretches take about 9 to 11 fs, so use 0.5 fs; without hydrogens, 1 fs is usually safe. Test it: run a short NVE trajectory and look at <code>total_eV</code> in the log. If it drifts or jumps, halve the time step.</p>
+      <p>To use 1 fs with hydrogens, freeze the bonds to hydrogen at their starting lengths with <code>[constraints] h_bonds = true</code> (or <code>--constrain-h-bonds</code>). That halves the number of xTB or Gaussian calculations; the price is that those bonds no longer vibrate, so leave them free if you want their stretching bands in a spectrum (<a href="manual.html#constraints-bond-constraints">manual: bond constraints</a>).</p>
       <h3>NVE or NVT</h3>
       <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add the Bussi thermostat:</p>
 <pre><code>[dynamics]

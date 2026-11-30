@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 155 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 176 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -46,17 +46,22 @@ calls the `ForceProvider`; an optional `Thermostat` is applied after the step;
 then outputs/restarts are written.
 
 - `core/`
-  - `state.py` — immutable frozen dataclasses `System` (symbols, masses, cell)
-    and `State` (positions, velocities, forces, energy, step, image flags).
-    Kinetic energy and `temperature` (**3N−3** degrees of freedom).
+  - `state.py` — immutable frozen dataclasses `System` (symbols, masses, cell,
+    bond `constraints`; `degrees_of_freedom` = 3N−3−N_constraints) and `State`
+    (positions, velocities, forces, energy, step, image flags). Kinetic energy and
+    `temperature(masses, degrees_of_freedom)`.
   - `cell.py` — orthorhombic cell: periodic `wrap` and `minimum_image_displacement`.
   - `units.py` — single source of truth for all unit-conversion constants.
-  - `masses.py` — built-in atomic mass table.
-  - `velocities.py` — Maxwell-Boltzmann initial velocities + COM-motion removal.
+  - `masses.py` — built-in atomic mass table; `covalent_radii.py` — radii for bond detection.
+  - `constraints.py` — `BondConstraint`, H-bond detection, `Rattle` (SHAKE positions,
+    RATTLE velocities).
+  - `velocities.py` — Maxwell-Boltzmann initial velocities + COM-motion removal;
+    `initial_velocities(system, ...)` also respects the constraints.
 - `forces/` — `base.py` defines the `ForceProvider` Protocol and
   `ForceResult(energy, forces, metadata)`. Implementations: `mock.py`,
   `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
-- `integrators/velocity_verlet.py` — the NVE integrator.
+- `integrators/velocity_verlet.py` — the NVE integrator; becomes RATTLE when
+  `system.constraints` is non-empty.
 - `thermostats/` — `base.py` (`Thermostat` Protocol) + `bussi.py` (CSVR/NVT).
 - `io/` — `xyz.py` (XYZ + GEOMETRY frames), `restart.py` (NumPy `.npz` restart).
 - `simulation/engine.py` — `Simulation` loop, logging, restart writing.
@@ -104,6 +109,12 @@ then outputs/restarts are written.
   gradients for an atom pair exactly along a Cartesian axis (fixed in xtb 6.8.0). Test
   geometries for xTB must avoid axis-aligned pairs, or a finite-difference check fails
   on some components; the user chose to keep 6.7.1 + xtb-python for now (2026-11-30).
+- Never import `xtb` (e.g. `pytest.importorskip("xtb...")`) before the provider runs:
+  OpenMP reads `OMP_NUM_THREADS` when libxtb loads, and `XTBForceProvider` sets it only in
+  `compute()`. Imported early, xtb uses all cores and small molecules run ~10x slower. In
+  tests, check with `importlib.util.find_spec("xtb")` instead.
+- Anything that computes a temperature or a kinetic-energy target must use
+  `system.degrees_of_freedom`, not 3N−3: bond constraints remove one each.
 - `.gitattributes` forces LF for all text files; keep it that way (the files are
   edited from Windows and run in Linux).
 
