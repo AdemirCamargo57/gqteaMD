@@ -7,6 +7,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
 - [1. Requirements](#1-requirements)
 - [2. Installation](#2-installation)
   - [Install Conda (Once)](#install-conda-once)
+  - [Install A Release](#install-a-release)
   - [Install gqteaMD](#install-gqteamd)
   - [On Windows: Use WSL](#on-windows-use-wsl)
   - [Updating After Code Changes](#updating-after-code-changes)
@@ -108,7 +109,29 @@ bash Miniforge3-Linux-x86_64.sh
 Accept the license, keep the default location (`~/miniforge3`), and let it
 initialize your shell. Open a new terminal afterwards.
 
+### Install A Release
+
+Each release on GitHub
+(https://github.com/AdemirCamargo57/gqteaMD/releases) carries two files: the
+wheel, `gqteamd-<version>-py3-none-any.whl`, and `environment.lock.txt`, the
+exact environment the release was tested with. Download both, then:
+
+```bash
+conda create -n gqteamd-0.9.0 --file environment.lock.txt
+conda activate gqteamd-0.9.0
+pip install --no-deps gqteamd-0.9.0-py3-none-any.whl
+gqteaMD --version
+```
+
+The wheel does not contain the examples; take them from the `examples` folder of
+the repository at the release tag, for example
+https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples. What changed in
+each release is in `CHANGELOG.md`.
+
 ### Install gqteaMD
+
+To change the code, or to use the newest version before it is released,
+install from a clone of the repository instead:
 
 ```bash
 git clone https://github.com/AdemirCamargo57/gqteaMD.git

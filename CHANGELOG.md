@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to gqteaMD. Versions follow [semantic versioning](https://semver.org/) in
+spirit: before 1.0, a minor version may change the input or the results.
+
+## 0.9.0 — 2026-11-30
+
+The first release published on GitHub, with a wheel and the exact tested environment
+(`environment.lock.txt`).
+
+### Changed — please read before upgrading
+- **Linux only.** gqteaMD runs on Oracle Linux 9 (workstation or cluster), other x86-64 Linux,
+  or Linux under WSL2; `gqteaMD` stops with an error on Windows and macOS. The Windows-only
+  Gaussian code (the `.exe` launchers, the 32-bit memory check) is gone; `--gaussian-home` now
+  looks for `g16`, `g09` or `g03` and fails clearly if none is there.
+- **Conda environment.** The environment comes from conda-forge: `environment.lock.txt` (exact,
+  tested) and `environment.yml` (loose, for development). Python 3.12. xTB (the `xtb`
+  executable, xtb-python and ASE) is part of it; the pip extra `[xtb]` is gone.
+- **Excited-state dynamics removed.** Surface hopping (`[surface_hopping]`, the `tully_model`
+  and `gaussian_td` providers) moved to the separate program gqteashmd.
+- **xtb-python sees an isolated molecule.** The xtb-python path no longer passes the MD box as
+  a periodic cell, like the xtb executable and Gaussian paths. Periodic GFN2-xTB and GFN-FF
+  failed in xtb-python, and periodic GFN1-xTB gave a different energy.
+- **Hydrogen mass 1.008** (the IUPAC conventional value) instead of 1.00784: runs with
+  hydrogen differ slightly from earlier ones started from the same state.
+
+### Added
+- Gaussian: every SCF after the first starts from the previous step's orbitals (`Guess=Read`,
+  `%OldChk`); TOML `reuse_guess` (default `true`) and `--no-reuse-guess`. Same energies (within
+  4e-8 eV in the measured runs) with 20-30 % fewer SCF cycles.
+- Atomic masses for every element 1-118 (IUPAC 2016, via ASE), instead of 25 elements.
+- A nonbonded cutoff longer than half the shortest periodic box length is refused (classical
+  and UFF providers); before, the minimum-image convention silently missed interactions.
+- The project website, https://ademircamargo57.github.io/gqteaMD/, with a usage guide for
+  students and the manual as HTML; the example `examples/xtb_ethanol_nve.toml` behind it.
+- Tests that run the real programs: the xtb executable and xtb-python (forces against finite
+  differences, the two paths against each other, every method name), and Gaussian 16 where
+  `g16` is on `PATH`. Continuous integration on GitHub in an Oracle Linux 9 container with the
+  lock environment.
+- MIT license.
+
+### Fixed
+- GFN0-xTB could not run in the conda environment (its parameter file was not found):
+  gqteaMD sets `XTBPATH` to the environment's xtb parameters when it is unset. GFN0-xTB needs
+  the xtb executable (`command`); xtb-python cannot run it.
+
+### Known issues
+- xtb 6.7.1, which conda-forge's xtb-python requires, gives wrong GFN2-xTB and GFN1-xTB forces
+  for an atom pair exactly along a Cartesian axis (fixed in xtb 6.8.0). In dynamics this
+  affects at most the first step of such a starting geometry; see the manual, section 12.
+- No barostat, no constraints, no thermostat other than Bussi; no periodic quantum
+  calculation (xTB and Gaussian see an isolated molecule or cluster).
+
+## Earlier versions
+
+Not published as GitHub releases; summarised from the git history.
+
+- **0.8.0** (2026-06-30): Tully fewest-switches surface hopping (removed again in 0.9.0).
+- **0.6.0-0.7.0** (2026-06-29/30): the Bussi-Donadio-Parrinello (CSVR) thermostat for NVT.
+- **0.3.0-0.3.2** (2026-05-05/09): the xTB force provider; CPU time in the MD log;
+  `omp_num_threads` for xTB.
+- **0.2.1** (2026-05-03): the first packaged version: velocity Verlet with harmonic,
+  classical, UFF and Gaussian forces.

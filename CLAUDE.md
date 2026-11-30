@@ -107,6 +107,15 @@ then outputs/restarts are written.
 - `.gitattributes` forces LF for all text files; keep it that way (the files are
   edited from Windows and run in Linux).
 
+## Releases
+
+The version lives only in `pyproject.toml` (`gqteaMD --version` reads the installed
+metadata, so reinstall after changing it). Every release gets a `CHANGELOG.md` entry, a
+`vX.Y.Z` tag, and a GitHub Release with exactly two assets: the wheel and
+`environment.lock.txt`. Before tagging, `tools/release/clean_install_check.sh X.Y.Z` must print
+PASS on the merge commit. The full checklist is in docs/development.md, "Making a release".
+`gh` is not installed: the owner creates the GitHub Release on github.com.
+
 ## Website
 
 `docs/` is the GitHub Pages site (see docs/development.md, "The website"). After editing

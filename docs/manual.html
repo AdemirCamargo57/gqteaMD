@@ -39,6 +39,7 @@
 <li><a href="#2-installation">2. Installation</a>
 <ul>
 <li><a href="#install-conda-once">Install Conda (Once)</a></li>
+<li><a href="#install-a-release">Install A Release</a></li>
 <li><a href="#install-gqteamd">Install gqteaMD</a></li>
 <li><a href="#on-windows-use-wsl">On Windows: Use WSL</a></li>
 <li><a href="#updating-after-code-changes">Updating After Code Changes</a></li>
@@ -139,7 +140,23 @@ bash Miniforge3-Linux-x86_64.sh
 </code></pre>
 <p>Accept the license, keep the default location (<code>~/miniforge3</code>), and let it
 initialize your shell. Open a new terminal afterwards.</p>
+<h3 id="install-a-release">Install A Release</h3>
+<p>Each release on GitHub
+(https://github.com/AdemirCamargo57/gqteaMD/releases) carries two files: the
+wheel, <code>gqteamd-&lt;version&gt;-py3-none-any.whl</code>, and <code>environment.lock.txt</code>, the
+exact environment the release was tested with. Download both, then:</p>
+<pre><code class="language-bash">conda create -n gqteamd-0.9.0 --file environment.lock.txt
+conda activate gqteamd-0.9.0
+pip install --no-deps gqteamd-0.9.0-py3-none-any.whl
+gqteaMD --version
+</code></pre>
+<p>The wheel does not contain the examples; take them from the <code>examples</code> folder of
+the repository at the release tag, for example
+https://github.com/AdemirCamargo57/gqteaMD/tree/v0.9.0/examples. What changed in
+each release is in <code>CHANGELOG.md</code>.</p>
 <h3 id="install-gqteamd">Install gqteaMD</h3>
+<p>To change the code, or to use the newest version before it is released,
+install from a clone of the repository instead:</p>
 <pre><code class="language-bash">git clone https://github.com/AdemirCamargo57/gqteaMD.git
 cd gqteaMD
 conda create -n gqteamd --file environment.lock.txt

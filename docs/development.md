@@ -84,6 +84,23 @@ annotations: `https://api.github.com/repos/AdemirCamargo57/gqteaMD/check-runs/<j
 The numbers in the "How it was checked" cards are measured differences, not test bounds;
 re-measure them when the code they describe changes.
 
+## Making a release
+1. On a branch `release/X.Y.Z`: set `version` in `pyproject.toml`, write the `CHANGELOG.md`
+   entry, update the version on the website (`docs/index.html`, `docs/student-guide.html`) and in
+   the install instructions (README, USER_MANUAL), run `python tools/site/make_manual.py` and
+   `pip install -e . --no-deps`.
+2. The tests pass here (with Gaussian) and in CI on the branch.
+3. Merge into `main` and push; CI runs on it.
+4. On the merge commit, with `gqteamd-dev` active:
+   `tools/release/clean_install_check.sh X.Y.Z` must print PASS. It builds the wheel from a
+   clean clone, installs it with `--no-deps` into a fresh environment from
+   `environment.lock.txt`, and reruns the website's ethanol example, which must reproduce the
+   numbers of the website's energy figure. Output under `~/release_check/X.Y.Z/`.
+5. `git tag -a vX.Y.Z -m "gqteaMD X.Y.Z"` on that commit; push the tag.
+6. On github.com, create the release from the tag: the CHANGELOG entry as text, and as assets
+   only `~/release_check/X.Y.Z/dist/gqteamd-X.Y.Z-py3-none-any.whl` and `environment.lock.txt`.
+   The website's download button then points at it by itself (`docs/app.js`).
+
 ## Wheel for students
 ```bash
 conda activate gqteamd-dev

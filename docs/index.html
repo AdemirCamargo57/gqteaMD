@@ -41,12 +41,12 @@
         <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a simple classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE) or hold the temperature with the Bussi thermostat (NVT), from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
 
         <div class="download">
-          <a id="download-btn" class="btn-download" href="#install">
+          <a id="download-btn" class="btn-download" href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 20h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span id="download-label">Install gqteaMD 0.8.0</span>
+            <span id="download-label">Get gqteaMD 0.9.0</span>
           </a>
           <p class="download-meta" id="download-meta">Linux only (Oracle Linux, a cluster, or WSL2). Free and open source, MIT license.</p>
-          <p class="download-links"><a href="https://github.com/AdemirCamargo57/gqteaMD">Source code and history on GitHub</a></p>
+          <p class="download-links"><a href="https://github.com/AdemirCamargo57/gqteaMD/releases">Release notes and earlier versions</a></p>
         </div>
       </div>
 
@@ -257,7 +257,7 @@ log_interval = 1</code></pre>
   <section id="checked" class="section">
     <div class="wrap">
       <h2>How it was checked</h2>
-      <p class="section-intro">gqteaMD is research software at version 0.8. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
+      <p class="section-intro">gqteaMD is research software at version 0.9. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
       <ul class="badge-key">
         <li><span class="badge badge-test">Test</span> an automated test, run on GitHub at every change in an Oracle Linux 9 container with the exact tested environment</li>
         <li><span class="badge badge-pre">Local test</span> an automated test that needs Gaussian, run on a machine that has it</li>
@@ -319,20 +319,20 @@ log_interval = 1</code></pre>
         <h2>Install</h2>
         <ol class="steps">
           <li>
-            <h3>Get the code</h3>
-            <p>In a Linux shell (on Windows: in WSL): <code>git clone https://github.com/AdemirCamargo57/gqteaMD.git</code>, then <code>cd gqteaMD</code>.</p>
+            <h3>Download the release</h3>
+            <p>From the <a href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">latest release</a>, download <code>environment.lock.txt</code> and the wheel, <code>gqteamd-0.9.0-py3-none-any.whl</code>.</p>
           </li>
           <li>
             <h3>Create the environment</h3>
-            <p><code>conda create -n gqteamd --file environment.lock.txt</code>, then <code>conda activate gqteamd</code>. The lock file gives the exact packages the tests ran with, xTB included.</p>
+            <p>In a Linux shell (on Windows: in WSL): <code>conda create -n gqteamd-0.9.0 --file environment.lock.txt</code>, then <code>conda activate gqteamd-0.9.0</code>. The lock file gives the exact packages the release was tested with, xTB included.</p>
           </li>
           <li>
             <h3>Install the program</h3>
-            <p><code>pip install -e . --no-deps</code>, and check it with <code>gqteaMD --version</code>.</p>
+            <p><code>pip install --no-deps gqteamd-0.9.0-py3-none-any.whl</code>, and check it with <code>gqteaMD --version</code>.</p>
           </li>
           <li>
             <h3>Run an example</h3>
-            <p><code>gqteaMD run examples/xtb_ethanol_nve.toml</code> repeats the run on this page in a few seconds.</p>
+            <p>Download <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.9.0/examples/ethanol.xyz"><code>ethanol.xyz</code></a> and <a href="https://github.com/AdemirCamargo57/gqteaMD/raw/v0.9.0/examples/xtb_ethanol_nve.toml"><code>xtb_ethanol_nve.toml</code></a> into one folder; <code>gqteaMD run xtb_ethanol_nve.toml</code> repeats the run on this page in a few seconds.</p>
           </li>
         </ol>
       </div>
@@ -348,8 +348,10 @@ log_interval = 1</code></pre>
 
         <details class="source-install">
           <summary>Install for development instead</summary>
-          <p>The loose environment of <code>environment.yml</code>, for changing the code:</p>
-<pre><code>conda env create -f environment.yml
+          <p>From a clone of the repository, with the loose environment of <code>environment.yml</code>:</p>
+<pre><code>git clone https://github.com/AdemirCamargo57/gqteaMD.git
+cd gqteaMD
+conda env create -f environment.yml
 conda activate gqteamd-dev
 pip install -e . --no-deps
 python -m pytest</code></pre>
