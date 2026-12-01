@@ -108,26 +108,30 @@ reports zero.
 
 Without a thermostat, gqteaMD runs constant-energy NVE dynamics. To hold the
 temperature near a target value and sample the canonical (NVT) ensemble, enable
-the Bussi-Donadio-Parrinello stochastic velocity-rescaling thermostat (CSVR):
+a thermostat: the Bussi stochastic velocity-rescaling thermostat (CSVR), or a
+deterministic Nose-Hoover chain:
 
 ```toml
 [dynamics]
 timestep_fs = 0.5
 steps = 1000
 temperature_K = 300.0
-thermostat = "bussi"
+thermostat = "nose-hoover"     # or "bussi"
 thermostat_tau_fs = 100.0
+thermostat_chain_length = 3    # Nose-Hoover only, default 3
 ```
 
-`thermostat_tau_fs` is the relaxation time in femtoseconds; larger values couple
+`thermostat_tau_fs` is the coupling time in femtoseconds; larger values couple
 to the heat bath more gently. A thermostat requires `temperature_K`. Under NVT
 the logged `total_eV` is no longer conserved, because the thermostat exchanges
-energy with the heat bath to control temperature.
+energy with the heat bath; instead the log gains a `conserved_eV` column (K + V
+plus the thermostat's own energy), which should stay constant.
 
 Direct XYZ runs use the matching flags:
 
 ```bash
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
+gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat nose-hoover
 ```
 
 ## Bond Constraints (1 fs Time Steps)

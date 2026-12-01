@@ -2,5 +2,6 @@
 
 from gqteaMD.thermostats.base import Thermostat
 from gqteaMD.thermostats.bussi import BussiThermostat
+from gqteaMD.thermostats.nose_hoover import NoseHooverChainThermostat
 
-__all__ = ["BussiThermostat", "Thermostat"]
+__all__ = ["BussiThermostat", "NoseHooverChainThermostat", "Thermostat"]

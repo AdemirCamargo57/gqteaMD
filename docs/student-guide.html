@@ -94,7 +94,7 @@ gqteaMD run xtb_ethanol_nve.toml</code></pre>
       <p>The fastest motion sets the time step. With hydrogen atoms, the C-H and O-H stretches take about 9 to 11 fs, so use 0.5 fs; without hydrogens, 1 fs is usually safe. Test it: run a short NVE trajectory and look at <code>total_eV</code> in the log. If it drifts or jumps, halve the time step.</p>
       <p>To use 1 fs with hydrogens, freeze the bonds to hydrogen at their starting lengths with <code>[constraints] h_bonds = true</code> (or <code>--constrain-h-bonds</code>). That halves the number of xTB or Gaussian calculations; the price is that those bonds no longer vibrate, so leave them free if you want their stretching bands in a spectrum (<a href="manual.html#constraints-bond-constraints">manual: bond constraints</a>).</p>
       <h3>NVE or NVT</h3>
-      <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add the Bussi thermostat:</p>
+      <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add a thermostat: <code>"bussi"</code> (stochastic, robust) or <code>"nose-hoover"</code> (a deterministic chain). With either, check the <code>conserved_eV</code> column of the log instead of <code>total_eV</code>:</p>
 <pre><code>[dynamics]
 timestep_fs = 0.5
 steps = 4000
@@ -153,7 +153,7 @@ thermostat_tau_fs = 100.0</code></pre>
           <tbody>
             <tr><td><a href="manual.html#8-configuration-sections">8</a></td><td>Every section and key of the input file</td></tr>
             <tr><td><a href="manual.html#12-xtb-force-provider">12</a>, <a href="manual.html#14-gaussian-force-provider">14</a></td><td>The xTB and Gaussian force providers, and their limits</td></tr>
-            <tr><td><a href="manual.html#thermostat-nvt-temperature-control">8, thermostat</a></td><td>The Bussi thermostat and its relaxation time</td></tr>
+            <tr><td><a href="manual.html#thermostat-nvt-temperature-control">8, thermostat</a></td><td>The Bussi and Nose-Hoover chain thermostats, and the conserved energy</td></tr>
             <tr><td><a href="manual.html#20-current-limitations">20</a></td><td>What gqteaMD does not do yet</td></tr>
           </tbody>
         </table>

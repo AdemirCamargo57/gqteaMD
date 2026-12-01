@@ -11,6 +11,15 @@ spirit: before 1.0, a minor version may change the input or the results.
   `input.toml`, and an `ensemble_summary.txt` with every run's seed, status, steps, mean
   temperature and total-energy range and drift, plus the mean and spread over the runs.
 - `gqteaMD.config.dump_config`, which writes a configuration back as TOML.
+- A Nose-Hoover chain thermostat: `[dynamics] thermostat = "nose-hoover"`, with
+  `thermostat_chain_length` (default 3) and `thermostat_tau_fs`; `--thermostat nose-hoover`
+  and `--thermostat-chain-length` for runs from an XYZ file. Deterministic canonical sampling
+  (Martyna-Klein-Tuckerman chains, time-reversible integration). UFF ethanol at 300 K over
+  10 ps: mean 297 K with canonical kinetic-energy fluctuations.
+- With a thermostat, the MD log gains a last column `conserved_eV`: K + V plus the
+  thermostat's energy (the heat the Bussi thermostat exchanged, or the Nose-Hoover chain's
+  energy), which only the integration error changes. `gqteaMD ensemble` reports its range
+  and drift for thermostatted runs.
 
 ### Changed
 - UFF torsion and inversion forces are analytic instead of finite differences: UFF runs are

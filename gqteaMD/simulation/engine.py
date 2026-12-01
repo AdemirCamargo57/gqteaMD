@@ -183,9 +183,15 @@ class Simulation:
             return
         header = (
             f"{'step':>8s} {'time_fs':>16s} {'potential_eV':>16s} {'kinetic_eV':>16s}"
-            f" {'total_eV':>16s} {'temperature_K':>16s} {'CPU_s':>16s}\n"
+            f" {'total_eV':>16s} {'temperature_K':>16s} {'CPU_s':>16s}"
         )
-        path.write_text(header, encoding="utf-8")
+        if self._logs_conserved_energy():
+            header += f" {'conserved_eV':>16s}"
+        path.write_text(header + "\n", encoding="utf-8")
+
+    def _logs_conserved_energy(self) -> bool:
+        """With a thermostat, the log gains a last column: K + V + the thermostat's energy."""
+        return self.thermostat is not None and hasattr(self.thermostat, "conserved_energy_term")
 
     def _write_log(self, log_path: str | Path, calculation_time_s: float) -> None:
         """Append one whitespace-separated energy, temperature, and timing row to the log."""
@@ -195,8 +201,11 @@ class Simulation:
         temperature = self.state.temperature(self.system.masses, self.system.degrees_of_freedom)
         line = (
             f"{self.state.step:8d} {self.state.time_fs:16.8f} {potential:16.8f}"
-            f" {kinetic:16.8f} {total:16.8f} {temperature:16.8f} {calculation_time_s:16.8f}\n"
+            f" {kinetic:16.8f} {total:16.8f} {temperature:16.8f} {calculation_time_s:16.8f}"
         )
+        if self._logs_conserved_energy():
+            line += f" {total + self.thermostat.conserved_energy_term():16.8f}"
+        line += "\n"
         with Path(log_path).open("a", encoding="utf-8") as handle:
             handle.write(line)
 

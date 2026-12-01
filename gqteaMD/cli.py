@@ -28,6 +28,7 @@ from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
 from gqteaMD.simulation.ensemble import SUMMARY_NAME, prepare_ensemble, run_ensemble, summary_text
 from gqteaMD.thermostats.bussi import BussiThermostat
+from gqteaMD.thermostats.nose_hoover import NoseHooverChainThermostat
 
 
 DEFAULT_GAUSSIAN_ROUTE = "# B3LYP/6-31G(d) SCF=Tight"
@@ -121,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     run_parser.add_argument(
         "--thermostat",
-        choices=("none", "bussi"),
+        choices=("none", "bussi", "nose-hoover"),
         default="none",
         help="Thermostat for NVT temperature control (XYZ runs). Requires --temperature",
     )
@@ -131,6 +132,13 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=100.0,
         help="Thermostat relaxation time in femtoseconds",
+    )
+    run_parser.add_argument(
+        "--thermostat-chain-length",
+        dest="thermostat_chain_length",
+        type=int,
+        default=3,
+        help="Number of thermostats in the Nose-Hoover chain (default 3)",
     )
     run_parser.add_argument("--bond-detection-scale", type=float, default=1.2, help="UFF bond detection scale")
     run_parser.add_argument(
@@ -194,7 +202,7 @@ def ensemble_command(args: argparse.Namespace) -> int:
     root = prepared[0][0].parent
     print(f"Ensemble of {len(prepared)} runs in {root}, {args.parallel} at a time")
     results = run_ensemble(prepared, args.parallel)
-    thermostat = str(load_config(config_path).get("dynamics", {}).get("thermostat", "none")).strip().lower() == "bussi"
+    thermostat = str(load_config(config_path).get("dynamics", {}).get("thermostat", "none")).strip().lower() not in {"", "none"}
     text = summary_text(results, config_path.name, thermostat)
     (root / SUMMARY_NAME).write_text(text, encoding="utf-8", newline="\n")
     print()
@@ -347,41 +355,67 @@ def _steps_from_args(steps: int | None, time_fs: float | None, timestep_fs: floa
     return int(rounded_steps)
 
 
-def _build_thermostat(dynamics_config: dict) -> BussiThermostat | None:
+NOSE_HOOVER_NAMES = {"nose-hoover", "nose_hoover", "nosehoover", "nhc"}
+
+
+def _make_thermostat(
+    name: str,
+    temperature_K: float | None,
+    tau_fs: float,
+    timestep_fs: float,
+    seed: int | None,
+    chain_length: int,
+    missing_temperature: str,
+) -> BussiThermostat | NoseHooverChainThermostat | None:
+    """Create the named thermostat ("none", "bussi" or "nose-hoover"), or None."""
+    name = str(name).strip().lower()
+    if name in {"", "none"}:
+        return None
+    if name not in {"bussi", *NOSE_HOOVER_NAMES}:
+        raise ValueError(f"Unknown thermostat: {name} (use none, bussi or nose-hoover)")
+    if temperature_K is None:
+        raise ValueError(missing_temperature)
+    if name == "bussi":
+        return BussiThermostat(
+            target_temperature_K=float(temperature_K), tau_fs=float(tau_fs), timestep_fs=float(timestep_fs), seed=seed
+        )
+    return NoseHooverChainThermostat(
+        target_temperature_K=float(temperature_K),
+        tau_fs=float(tau_fs),
+        timestep_fs=float(timestep_fs),
+        chain_length=int(chain_length),
+    )
+
+
+def _build_thermostat(dynamics_config: dict) -> BussiThermostat | NoseHooverChainThermostat | None:
     """Create a thermostat from the TOML [dynamics] section, or None."""
     name = dynamics_config.get("thermostat")
     if name is None:
         return None
-    name = str(name).strip().lower()
-    if name in {"", "none"}:
-        return None
-    if name == "bussi":
-        if dynamics_config.get("temperature_K") is None:
-            raise ValueError("The Bussi thermostat requires [dynamics] temperature_K")
-        return BussiThermostat(
-            target_temperature_K=float(dynamics_config["temperature_K"]),
-            tau_fs=float(dynamics_config.get("thermostat_tau_fs", 100.0)),
-            timestep_fs=float(dynamics_config["timestep_fs"]),
-            seed=None if dynamics_config.get("seed") is None else int(dynamics_config["seed"]),
-        )
-    raise ValueError(f"Unknown thermostat: {name}")
+    temperature = dynamics_config.get("temperature_K")
+    return _make_thermostat(
+        name,
+        None if temperature is None else float(temperature),
+        float(dynamics_config.get("thermostat_tau_fs", 100.0)),
+        float(dynamics_config["timestep_fs"]),
+        None if dynamics_config.get("seed") is None else int(dynamics_config["seed"]),
+        int(dynamics_config.get("thermostat_chain_length", 3)),
+        f"The {str(name).strip().lower()} thermostat requires [dynamics] temperature_K",
+    )
 
 
-def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | None:
+def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | NoseHooverChainThermostat | None:
     """Create a thermostat from direct-XYZ CLI options, or None."""
     name = getattr(args, "thermostat", "none") or "none"
-    if name == "none":
-        return None
-    if name == "bussi":
-        if args.temperature is None:
-            raise ValueError("--thermostat bussi requires --temperature")
-        return BussiThermostat(
-            target_temperature_K=float(args.temperature),
-            tau_fs=float(args.thermostat_tau_fs),
-            timestep_fs=float(args.timestep_fs),
-            seed=args.seed,
-        )
-    raise ValueError(f"Unknown thermostat: {name}")
+    return _make_thermostat(
+        name,
+        args.temperature,
+        float(args.thermostat_tau_fs),
+        float(args.timestep_fs),
+        args.seed,
+        int(getattr(args, "thermostat_chain_length", 3)),
+        f"--thermostat {name} requires --temperature",
+    )
 
 
 def _build_quick_force_provider(args: argparse.Namespace, base_dir: Path):

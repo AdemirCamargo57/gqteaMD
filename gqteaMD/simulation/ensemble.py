@@ -140,9 +140,13 @@ def summarize_run(run_dir: Path, seed: int, exit_code: int, wall_s: float) -> Ru
     result = RunResult(run_dir.name, seed, exit_code, wall_s)
     log = run_dir / load_config(run_dir / "input.toml")["output"]["log"]
     if log.is_file():
-        rows = [line.split() for line in log.read_text(encoding="utf-8").splitlines()[1:] if line.strip()]
+        lines = log.read_text(encoding="utf-8").splitlines()
+        header = lines[0].split() if lines else []
+        # with a thermostat, the conserved quantity (K + V + thermostat energy) is the check
+        energy_column = header.index("conserved_eV") if "conserved_eV" in header else 4
+        rows = [line.split() for line in lines[1:] if line.strip()]
         if rows:
-            total = np.array([float(row[4]) for row in rows]) * 1000.0
+            total = np.array([float(row[energy_column]) for row in rows]) * 1000.0
             result.steps = int(rows[-1][0])
             result.mean_temperature_k = float(np.mean([float(row[5]) for row in rows]))
             result.total_range_mev = float(total.max() - total.min())
@@ -158,8 +162,12 @@ def summary_text(results: list[RunResult], source: str, thermostat: bool) -> str
     """The ensemble summary: one line per run, then the mean and spread over finished runs."""
     lines = [
         f"Ensemble of {len(results)} runs of {source}.",
-        "Total energy is conserved only without a thermostat (NVE)."
-        + (" This input uses the Bussi thermostat, so its range and drift are not a check." if thermostat else ""),
+        (
+            "With a thermostat, E_range and E_drift are those of the conserved quantity conserved_eV "
+            "(K + V + the thermostat's energy), which only the integration error should change."
+            if thermostat
+            else "E_range and E_drift are those of the total energy, which NVE conserves."
+        ),
         "",
         f"{'run':>8s} {'seed':>8s} {'status':>10s} {'steps':>8s} {'mean_T_K':>10s} {'E_range_meV':>12s} "
         f"{'E_drift_meV':>12s} {'wall_s':>9s}",

@@ -426,8 +426,9 @@ Keep <code>P</code> times the threads of one run (<code>omp_num_threads</code> f
 Gaussian) within the cores you have.</li>
 <li>At the end, <code>ensemble_summary.txt</code> lists every run (seed, status, steps, mean
 temperature, total-energy range and drift) and the mean temperature over the
-runs with its standard deviation. Without a thermostat, the energy range and
-drift check each run; with the Bussi thermostat they are not a check.</li>
+runs with its standard deviation. The energy range and drift check each run:
+of the total energy without a thermostat, of <code>conserved_eV</code> (K + V + the
+thermostat's energy) with one.</li>
 <li>A failed run is named in the summary, with the last line of its <code>run.out</code>, and
 the command then exits with an error; the other runs still finish.</li>
 <li>The input must set <code>[dynamics] temperature_K</code>: the seed draws the initial
@@ -492,15 +493,18 @@ is removed from the generated velocities so the system has zero total
 momentum.</li>
 <li><code>thermostat</code>: optional temperature-control method. <code>&quot;none&quot;</code> (the default)
 runs constant-energy NVE dynamics. <code>&quot;bussi&quot;</code> enables the
-Bussi-Donadio-Parrinello stochastic velocity-rescaling (CSVR) thermostat for
-canonical NVT sampling. A thermostat requires <code>temperature_K</code>.</li>
-<li><code>thermostat_tau_fs</code>: thermostat relaxation time in femtoseconds. Larger values
+Bussi-Donadio-Parrinello stochastic velocity-rescaling (CSVR) thermostat and
+<code>&quot;nose-hoover&quot;</code> a Nose-Hoover chain, both for canonical NVT sampling. A
+thermostat requires <code>temperature_K</code>.</li>
+<li><code>thermostat_tau_fs</code>: thermostat coupling time in femtoseconds. Larger values
 couple to the heat bath more weakly. The default is <code>100.0</code>.</li>
+<li><code>thermostat_chain_length</code>: number of thermostats in the Nose-Hoover chain.
+The default is <code>3</code>.</li>
 </ul>
 <p>gqteaMD integrates with velocity Verlet. Without a thermostat the dynamics are
 NVE (constant energy), and the center-of-mass motion removed at initialization
-stays removed throughout the run. With the Bussi thermostat the dynamics sample
-the canonical (NVT) ensemble at <code>temperature_K</code>. Barostats are a planned
+stays removed throughout the run. With a thermostat the dynamics sample the
+canonical (NVT) ensemble at <code>temperature_K</code>. Barostats are a planned
 extension point and are not implemented yet.</p>
 <p>See <a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a>
 for details.</p>
@@ -584,42 +588,70 @@ steps to run after loading the restart state.</p>
 conserved and the temperature is free to drift. To hold the temperature near a
 target value and sample the canonical (NVT) ensemble, enable a thermostat in the
 <code>[dynamics]</code> section.</p>
-<p>The available thermostat is the Bussi-Donadio-Parrinello stochastic
-velocity-rescaling thermostat (CSVR), described in Bussi, Donadio, and
-Parrinello, J. Chem. Phys. 126, 014101 (2007). Each step it rescales all
-velocities by a single stochastic factor so the kinetic energy relaxes toward
-the target while reproducing the correct canonical fluctuations.</p>
+<p>Two thermostats are available; both sample the canonical ensemble:</p>
+<ul>
+<li><strong>Bussi</strong> (<code>thermostat = &quot;bussi&quot;</code>): the stochastic velocity-rescaling
+thermostat (CSVR) of Bussi, Donadio, and Parrinello, J. Chem. Phys. 126,
+014101 (2007). Each step it rescales all velocities by one random factor, so
+the kinetic energy relaxes toward the target with the correct canonical
+fluctuations. It equilibrates robustly, also small or stiff systems.</li>
+<li><strong>Nose-Hoover chain</strong> (<code>thermostat = &quot;nose-hoover&quot;</code>): Martyna, Klein, and
+Tuckerman, J. Chem. Phys. 97, 2635 (1992). The velocities are coupled to a
+chain of thermostat variables, integrated with the time-reversible scheme of
+Martyna, Tuckerman, Tobias, and Klein (1996). It is deterministic (no random
+numbers): the same input always gives the same trajectory, and its smooth
+coupling is often preferred for time-correlation functions such as
+vibrational spectra.</li>
+</ul>
 <pre><code class="language-toml">[dynamics]
 timestep_fs = 0.5
 steps = 1000
 temperature_K = 300.0
-thermostat = &quot;bussi&quot;
+thermostat = &quot;nose-hoover&quot;     # or &quot;bussi&quot;
 thermostat_tau_fs = 100.0
+thermostat_chain_length = 3    # Nose-Hoover only
 seed = 12345
 </code></pre>
 <p>Fields:</p>
 <ul>
-<li><code>thermostat</code>: <code>&quot;none&quot;</code> (default, NVE) or <code>&quot;bussi&quot;</code> (NVT). A thermostat
-requires <code>temperature_K</code>, which is used as the target temperature.</li>
-<li><code>thermostat_tau_fs</code>: relaxation time in femtoseconds. Smaller values couple
+<li><code>thermostat</code>: <code>&quot;none&quot;</code> (default, NVE), <code>&quot;bussi&quot;</code> or <code>&quot;nose-hoover&quot;</code> (NVT). A
+thermostat requires <code>temperature_K</code>, which is used as the target temperature.</li>
+<li><code>thermostat_tau_fs</code>: the coupling time in femtoseconds. Smaller values couple
 more strongly to the heat bath and equilibrate faster but perturb the
 dynamics more; larger values are gentler. A common choice is many times the
-timestep, for example <code>50</code>-<code>200</code> fs. The default is <code>100.0</code>.</li>
+timestep, for example <code>50</code>-<code>200</code> fs. The default is <code>100.0</code>. For the
+Nose-Hoover chain it sets the thermostat masses, Q1 = N_f kT tau^2 and
+Q_i = kT tau^2 for the others.</li>
+<li><code>thermostat_chain_length</code>: number of thermostats in the Nose-Hoover chain
+(default 3). A chain of one is the original Nose-Hoover thermostat, which can
+fail to sample small or stiff systems; chains fix that.</li>
 <li><code>seed</code>: shared with velocity initialization. Setting it makes both the initial
-velocities and the thermostat noise reproducible.</li>
+velocities and the Bussi thermostat noise reproducible.</li>
 </ul>
 <p>Notes:</p>
 <ul>
-<li>Because the thermostat exchanges energy with a virtual heat bath, the
-<code>total_eV</code> column in the log is no longer conserved under NVT. That is
-expected: the thermostat is doing work on the system to control temperature.</li>
-<li>The thermostat rescales every velocity by the same factor, so a system that
-started with zero center-of-mass momentum keeps it.</li>
+<li>Because the thermostat exchanges energy with a heat bath, the <code>total_eV</code>
+column in the log is not conserved under NVT. Instead, the log gains a last
+column, <code>conserved_eV</code>: K + V plus the thermostat's own energy (the heat the
+Bussi thermostat exchanged so far, or the energy of the Nose-Hoover chain).
+It should stay constant up to the integration error, so it checks an NVT run
+the way <code>total_eV</code> checks an NVE run.</li>
+<li>Measured (UFF ethanol, 300 K, 10 ps at 0.5 fs, tau 100 fs): the Nose-Hoover
+chain gave a mean temperature of 297 K with kinetic-energy fluctuations equal
+to the canonical ones, and <code>conserved_eV</code> stayed within 7 meV; four Bussi runs
+averaged 300 K (291 to 309 K) with the same conserved-energy behavior.</li>
+<li>The thermostats rescale every velocity by the same factor, so a system that
+started with zero center-of-mass momentum keeps it, and bond constraints stay
+satisfied.</li>
 <li>The reported temperature uses <code>3N - 3</code> degrees of freedom (minus one per bond
 constraint, see below), the same convention used to define the thermostat target.</li>
+<li>A run resumed from a restart file starts the Nose-Hoover chain from rest and
+reseeds the Bussi noise: the thermostat state is not stored in <code>RESTART</code> yet,
+so <code>conserved_eV</code> starts again from the resumed state.</li>
 </ul>
-<p>Direct XYZ runs enable the same thermostat with command-line flags:</p>
+<p>Direct XYZ runs enable the same thermostats with command-line flags:</p>
 <pre><code class="language-bash">gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
+gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat nose-hoover --thermostat-chain-length 3
 </code></pre>
 <h3 id="constraints-bond-constraints"><code>[constraints]</code> (Bond Constraints)</h3>
 <p>The fastest motions in a molecule are the stretches of bonds to hydrogen (about
@@ -670,7 +702,7 @@ is removed. The constraint forces conserve momentum and do no work, so in NVE
 <code>total_eV</code> is conserved as without constraints.</li>
 <li><strong>The temperature</strong> counts <code>3N - 3 - N_constraints</code> degrees of freedom: each
 constraint removes one. The initial velocities (<code>temperature_K</code>), the reported
-temperature and the Bussi thermostat all use this count.</li>
+temperature and both thermostats use this count.</li>
 <li><strong>Measured</strong> (ethanol, GFN2-xTB, 500 fs of NVE started at 600 K): the total
 energy stayed within 3.0 meV at 0.5 fs without constraints, 11.4 meV at 1 fs
 without constraints, and 4.1 meV at 1 fs with its six X-H bonds constrained.</li>
@@ -1103,6 +1135,9 @@ matching the alignment style used by XYZ trajectory atom lines:</p>
 <li><code>total_eV</code>: potential plus kinetic energy in eV.</li>
 <li><code>temperature_K</code>: instantaneous temperature in kelvin.</li>
 <li><code>CPU_s</code>: elapsed seconds spent calculating the logged step.</li>
+<li><code>conserved_eV</code> (only with a thermostat): <code>total_eV</code> plus the thermostat's own
+energy, the quantity a thermostatted run conserves (see
+<a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a>).</li>
 </ul>
 <p>If the log file already exists, new rows are appended to the end of the file.
 The header is not duplicated.</p>
@@ -1288,7 +1323,8 @@ are case-sensitive: first letter upper case, second letter lower case.</p>
 <p>The first version does not yet include:</p>
 <ul>
 <li>Barostats.</li>
-<li>Thermostats other than Bussi (CSVR), such as Nose-Hoover or Berendsen.</li>
+<li>Thermostats other than Bussi (CSVR) and Nose-Hoover chains, such as Langevin.</li>
+<li>Thermostat state in restart files (a resumed run restarts the thermostat).</li>
 <li>Classical dihedral and Coulomb force-field terms.</li>
 <li>Constraints other than fixed bond lengths (angles, rigid groups); bond
 constraints are available (<code>[constraints]</code>).</li>

@@ -37,6 +37,11 @@ class BussiThermostat:
         self.tau_fs = float(tau_fs)
         self.timestep_fs = float(timestep_fs)
         self._rng = np.random.default_rng(seed)
+        self.heat_eV = 0.0  # energy the thermostat has taken from the system so far
+
+    def conserved_energy_term(self) -> float:
+        """The energy taken from the system so far: K + V + this stays constant (Bussi's effective energy)."""
+        return self.heat_eV
 
     def apply(self, system: System, state: State) -> State:
         """Rescale velocities toward the canonical target temperature."""
@@ -53,6 +58,7 @@ class BussiThermostat:
         alpha = math.sqrt(max(new_kinetic, 0.0) / kinetic)
 
         updated = state.with_updates(velocities=state.velocities * alpha)
+        self.heat_eV += kinetic - updated.kinetic_energy(masses)
         potential = 0.0 if updated.energy is None else updated.energy
         return updated.with_updates(total_energy=updated.kinetic_energy(masses) + potential)
 
