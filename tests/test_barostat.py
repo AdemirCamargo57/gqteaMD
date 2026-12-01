@@ -1,0 +1,167 @@
+"""The C-rescale barostat: scaling, energy bookkeeping, constraints, restarts and refusals."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from gqteaMD.core.cell import Cell
+from gqteaMD.core.constraints import BondConstraint, Rattle
+from gqteaMD.core.molecules import Molecules
+from gqteaMD.core.state import State, System
+from gqteaMD.core.units import EV_PER_ANGSTROM3_TO_BAR
+from gqteaMD.core.velocities import initial_velocities
+from gqteaMD.forces.classical import ClassicalForceProvider, LennardJonesType
+
+ARGON = LennardJonesType(0.0104, 3.40)
+
+
+def _argon(n_side=2, lattice=5.72, temperature=90.0, seed=1, cutoff=5.0, step=10):
+    """An fcc argon box (32 atoms, 11.44 angstrom) with forces, energy and virial, at a barostat step."""
+    basis = np.array([[0.0, 0.0, 0.0], [0.5, 0.5, 0.0], [0.5, 0.0, 0.5], [0.0, 0.5, 0.5]])
+    positions = np.array(
+        [(np.array([i, j, k]) + b) * lattice for i in range(n_side) for j in range(n_side) for k in range(n_side) for b in basis]
+    )
+    box = n_side * lattice
+    system = System(["Ar"] * len(positions), np.full(len(positions), 39.948), Cell(box, box, box))
+    provider = ClassicalForceProvider(["Ar"] * len(positions), [], {"Ar": ARGON}, cutoff_angstrom=cutoff,
+                                      tail_correction=True)
+    state = State(positions, initial_velocities(system, positions, temperature, seed=seed), np.zeros_like(positions))
+    return system, _with_forces(provider, system, state.with_updates(step=step)), provider
+
+
+def _with_forces(provider, system, state):
+    result = provider.compute(system, state)
+    return state.with_updates(forces=result.forces, energy=result.energy, virial=result.virial,
+                              total_energy=state.kinetic_energy(system.masses) + result.energy)
+
+
+def _barostat(**overrides):
+    from gqteaMD.barostats.c_rescale import CRescaleBarostat
+
+    params = dict(pressure_bar=1.0, temperature_K=90.0, tau_fs=500.0, compressibility_per_bar=2.0e-4,
+                  timestep_fs=5.0, interval=10, seed=3)
+    params.update(overrides)
+    return CRescaleBarostat(**params)
+
+
+def _conserved(barostat, system, state):
+    return state.kinetic_energy(system.masses) + state.energy + barostat.conserved_energy_term(system)
+
+
+@pytest.mark.parametrize(
+    "bad, message",
+    [
+        ({"temperature_K": 0.0}, "temperature_K must be positive"),
+        ({"tau_fs": 0.0}, "tau_fs must be positive"),
+        ({"compressibility_per_bar": 0.0}, "compressibility_per_bar must be positive"),
+        ({"timestep_fs": 0.0}, "timestep_fs must be positive"),
+        ({"interval": 0}, "interval must be a positive integer"),
+    ],
+)
+def test_parameters_are_checked(bad, message):
+    with pytest.raises(ValueError, match=message):
+        _barostat(**bad)
+
+
+def test_the_barostat_acts_only_every_interval_steps():
+    system, state, provider = _argon(step=7)
+    new_system, new_state = _barostat().apply(system, state, provider)
+    assert new_system is system and new_state is state
+
+
+def test_the_conserved_term_is_p0_v_plus_the_heat():
+    system, _state, _provider = _argon()
+    barostat = _barostat(pressure_bar=250.0)
+    assert barostat.conserved_energy_term(system) == pytest.approx(250.0 / EV_PER_ANGSTROM3_TO_BAR * system.cell.volume)
+
+
+def test_scaling_moves_whole_molecules_and_their_centers():
+    """Two diatomics, one across the box face: bonds keep their vectors, centers scale by mu,
+    center-of-mass velocities by 1/mu, internal velocities stay, unwrapped coordinates stay continuous."""
+    from gqteaMD.barostats.c_rescale import CRescaleBarostat
+
+    cell = Cell(11.44, 11.44, 11.44)
+    system = System(["Ar"] * 4, np.array([39.948, 20.0, 39.948, 39.948]), cell)
+    positions = np.array([[0.2, 5.0, 5.0], [10.44, 5.0, 5.0], [5.0, 2.0, 3.0], [5.0, 3.5, 3.0]])  # 0-1 across x
+    velocities = np.random.default_rng(2).normal(0.0, 0.01, (4, 3))
+    state = State(positions, velocities, np.zeros((4, 3)), image_flags=np.array([[1, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, -1]]))
+    molecules = Molecules(4, [(0, 1), (2, 3)])
+    mu = 1.05
+    new_system, new_state = CRescaleBarostat.scale(system, state, mu, molecules)
+    np.testing.assert_allclose(new_system.cell.lengths, cell.lengths * mu)
+    old = molecules.local_positions(cell, state.unwrapped_positions(cell))
+    new = new_state.unwrapped_positions(new_system.cell)
+    for a, b in ((0, 1), (2, 3)):
+        np.testing.assert_allclose(new[a] - new[b], old[a] - old[b], atol=1e-12)  # bond vectors unchanged
+    np.testing.assert_allclose(molecules.centers(system.masses, new), mu * molecules.centers(system.masses, old), atol=1e-12)
+    old_v = molecules.center_velocities(system.masses, velocities)
+    np.testing.assert_allclose(molecules.center_velocities(system.masses, new_state.velocities), old_v / mu, atol=1e-15)
+    np.testing.assert_allclose(new_state.velocities[0] - new_state.velocities[1], velocities[0] - velocities[1], atol=1e-15)
+    assert np.all((new_state.positions >= 0.0) & (new_state.positions < new_system.cell.lengths))
+
+
+def test_the_energy_bookkeeping_is_exact():
+    system, state, provider = _argon()
+    barostat = _barostat(pressure_bar=2000.0)
+    before = _conserved(barostat, system, state)
+    new_system, new_state = barostat.apply(system, state, provider)
+    assert new_system.cell.volume != pytest.approx(system.cell.volume, rel=1e-9)  # the box moved
+    assert _conserved(barostat, new_system, new_state) == pytest.approx(before, rel=1e-12, abs=1e-12)
+    assert new_state.total_energy == pytest.approx(new_state.kinetic_energy(system.masses) + new_state.energy)
+
+
+def test_bond_constraints_stay_satisfied():
+    system, state, _provider = _argon()
+    positions = state.positions.copy()
+    for m in range(0, system.natoms, 2):
+        positions[m + 1] = positions[m] + np.array([1.8, 0.0, 0.0])
+    constraints = tuple(BondConstraint(m, m + 1, 1.8) for m in range(0, system.natoms, 2))
+    system = replace(system, constraints=constraints)
+    rattle = Rattle(constraints)
+    velocities = rattle.apply_velocities(system.cell, system.masses, positions, state.velocities)
+    provider = ClassicalForceProvider(["Ar"] * system.natoms, [], {"Ar": ARGON}, cutoff_angstrom=5.0)
+    state = _with_forces(provider, system, state.with_updates(positions=positions, velocities=velocities))
+    new_system, new_state = _barostat(pressure_bar=5000.0).apply(system, state, provider)
+    assert rattle.max_length_error(new_system.cell, new_state.positions) < 1e-12
+    projected = rattle.apply_velocities(new_system.cell, system.masses, new_state.positions, new_state.velocities)
+    np.testing.assert_allclose(projected, new_state.velocities, atol=1e-12)
+
+
+def test_a_restored_barostat_continues_exactly():
+    system, state, provider = _argon()
+    original = _barostat(pressure_bar=500.0)
+    original.heat_eV = 0.125
+    restored = _barostat(pressure_bar=500.0, seed=99)
+    restored.load_restart_state(original.restart_state())
+    a = original.apply(system, state, provider)
+    b = restored.apply(system, state, provider)
+    np.testing.assert_array_equal(a[1].positions, b[1].positions)
+    np.testing.assert_array_equal(a[0].cell.lengths, b[0].cell.lengths)
+    assert restored.heat_eV == original.heat_eV
+    from gqteaMD.thermostats.bussi import BussiThermostat
+
+    with pytest.raises(ValueError, match="c-rescale"):
+        restored.load_restart_state(BussiThermostat(90.0, 100.0, 5.0, seed=1).restart_state())
+
+
+def test_a_box_squeezed_below_twice_the_cutoff_names_the_barostat():
+    system, state, provider = _argon(step=1)
+    barostat = _barostat(pressure_bar=1.0e5, compressibility_per_bar=1.0e-3, tau_fs=10.0, timestep_fs=1.0, interval=1)
+    with pytest.raises(ValueError, match="The barostat shrank the box to"):
+        barostat.apply(system, state, provider)
+
+
+def test_the_barostat_needs_a_virial_and_a_periodic_cell():
+    from gqteaMD.forces.base import ForceResult
+
+    class NoVirial:
+        def compute(self, system, state):
+            return ForceResult(energy=0.0, forces=np.zeros_like(state.positions))
+
+    system, state, provider = _argon()
+    with pytest.raises(ValueError, match="The barostat needs a force provider that computes the virial"):
+        _barostat().apply(system, state, NoVirial())
+    slab = replace(system, cell=Cell(11.44, 11.44, 11.44, periodic=(True, True, False)))
+    with pytest.raises(ValueError, match="periodic along x, y and z"):
+        _barostat().apply(slab, state, provider)
