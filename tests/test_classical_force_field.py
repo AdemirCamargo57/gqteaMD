@@ -217,3 +217,63 @@ def test_nonbonded_options_are_checked():
         ClassicalForceProvider(["A", "A"], [], {}, charges=[0.1])
     with pytest.raises(ValueError, match="Classical dsf_alpha_per_angstrom must be non-negative"):
         ClassicalForceProvider(["A"], [], {}, charges=[0.0], coulomb="dsf", cutoff_angstrom=5.0, dsf_alpha_per_angstrom=-0.1)
+
+
+from gqteaMD.forces.classical import ClassicalTypeTables  # noqa: E402
+
+TABLES = ClassicalTypeTables(
+    bond_types={("HW", "OW"): (48.0, 0.9572)},
+    angle_types={("HW", "OW", "HW"): (4.3, np.radians(104.52))},
+)
+
+
+def test_type_tables_give_the_same_forces_as_explicit_terms():
+    system, state = _two_waters()
+    bonds, angles = _water_bonds_and_angles()
+    types = ["OW", "HW", "HW"] * 2
+    explicit = ClassicalForceProvider(types, bonds, TIP3P_LJ, angles=angles, charges=TIP3P_CHARGES,
+                                      nonbonded_exclusions="exclude_12_13").compute(system, state)
+    detected_provider = ClassicalForceProvider(types, [], TIP3P_LJ, detect_bonds=True, type_tables=TABLES,
+                                               charges=TIP3P_CHARGES, nonbonded_exclusions="exclude_12_13")
+    detected = detected_provider.compute(system, state)
+    assert detected.energy == pytest.approx(explicit.energy, rel=1e-12)
+    np.testing.assert_allclose(detected.forces, explicit.forces, rtol=1e-12, atol=1e-12)
+    assert sorted(detected_provider.molecule_bonds()) == [(0, 1), (0, 2), (3, 4), (3, 5)]
+
+
+def test_bond_pairs_take_the_reverse_key():
+    system, state = _two_waters()
+    tables = ClassicalTypeTables(bond_types={("OW", "HW"): (48.0, 0.9572)})
+    provider = ClassicalForceProvider(["OW", "HW", "HW"] * 2, [], {}, bond_pairs=[(1, 0), (0, 2), (3, 4), (5, 3)],
+                                      type_tables=tables)
+    assert provider.compute(system, state).metadata["bond_count"] == 4
+
+
+def test_missing_type_entries_name_the_key_and_the_atoms():
+    system, state = _two_waters()
+    no_angle = ClassicalTypeTables(bond_types=TABLES.bond_types, angle_types={})
+    with pytest.raises(ValueError, match=r"Classical angle_types has no entry for HW-OW-HW \(needed by atoms 1-0-2\)"):
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, [], {}, detect_bonds=True, type_tables=no_angle).compute(system, state)
+    with pytest.raises(ValueError, match=r"Classical bond_types has no entry for OW-HW \(needed by atoms 0-1\)"):
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, [], {}, detect_bonds=True,
+                               type_tables=ClassicalTypeTables()).compute(system, state)
+
+
+def test_molecule_bonds_wait_for_detection():
+    provider = ClassicalForceProvider(["OW", "HW", "HW"], [], {}, detect_bonds=True, type_tables=TABLES)
+    with pytest.raises(ValueError, match="The classical topology is built on the first force call"):
+        provider.molecule_bonds()
+
+
+def test_topology_options_are_checked():
+    bonds, angles = _water_bonds_and_angles()
+    with pytest.raises(ValueError, match="Classical detect_bonds cannot be combined with a bonds list"):
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, detect_bonds=True)
+    with pytest.raises(ValueError, match="Classical angles and angle_types cannot be combined"):
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, angles=angles, type_tables=TABLES)
+    with pytest.raises(ValueError, match="Classical bond 0-1 is listed twice"):
+        system, state = _two_waters()
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, bond_pairs=[(1, 0)],
+                               type_tables=TABLES).compute(system, state)
+    with pytest.raises(ValueError, match="Classical bond_types force constants must be non-negative"):
+        ClassicalForceProvider(["OW"], [], {}, type_tables=ClassicalTypeTables(bond_types={("OW", "HW"): (-1.0, 1.0)}))

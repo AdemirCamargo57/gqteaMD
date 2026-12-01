@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -22,7 +22,7 @@ from gqteaMD.forces.nonbonded import (
     select_pairs,
 )
 from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, reduce_pairs
-from gqteaMD.forces.topology import generate_angles, generate_torsions
+from gqteaMD.forces.topology import detect_bonds, generate_angles, generate_torsions, normalize_pair
 
 COMBINING_RULES = {"lorentz-berthelot", "geometric"}
 
@@ -70,6 +70,29 @@ class LennardJonesType:
     sigma_angstrom: float
 
 
+@dataclass(frozen=True)
+class ClassicalTypeTables:
+    """Bond and angle parameters by atom type.
+
+    ``bond_types`` maps a type pair to (k in eV/A^2, r0 in A); ``angle_types`` maps a type triple
+    (center in the middle) to (k in eV/rad^2, theta0 in rad), or is None for no angle term. A key
+    may be given in either direction.
+    """
+
+    bond_types: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)
+    angle_types: dict[tuple[str, str, str], tuple[float, float]] | None = None
+
+    def bond(self, type_a: str, type_b: str) -> tuple[float, float] | None:
+        """The (k, r0) of a bond between two types, or None."""
+        return self.bond_types.get((type_a, type_b), self.bond_types.get((type_b, type_a)))
+
+    def angle(self, type_a: str, type_b: str, type_c: str) -> tuple[float, float] | None:
+        """The (k, theta0) of an angle a-b-c, b the center, or None."""
+        if self.angle_types is None:
+            return None
+        return self.angle_types.get((type_a, type_b, type_c), self.angle_types.get((type_c, type_b, type_a)))
+
+
 class ClassicalForceProvider:
     """Harmonic bonds and angles plus Lennard-Jones and Coulomb nonbonded interactions.
 
@@ -80,6 +103,10 @@ class ClassicalForceProvider:
     (ends of a torsion) count ``lj_14_scale`` and ``electrostatic_14_scale`` times. Electrostatics
     (plain 1/r or damped shifted force) is on exactly when ``charges`` is given. LJ pair sigma
     follows ``combining_rule``; pair epsilon is always the geometric mean.
+
+    Bonds are the explicit ``bonds``, then ``bond_pairs`` or, with ``detect_bonds``, the pairs found
+    from covalent radii at the first force call; the latter take their parameters from
+    ``type_tables``, which also gives every angle of the bond graph when it has ``angle_types``.
     """
 
     def __init__(
@@ -100,6 +127,10 @@ class ClassicalForceProvider:
         nonbonded_exclusions: str | None = None,
         lj_14_scale: float = 0.5,
         electrostatic_14_scale: float = 0.5,
+        bond_pairs: list[tuple[int, int]] | None = None,
+        detect_bonds: bool = False,
+        bond_detection_scale: float = 1.2,
+        type_tables: ClassicalTypeTables | None = None,
     ):
         """Store force-field parameters, check them, and set up the nonbonded pair tables."""
         self.atom_types = list(atom_types)
@@ -119,6 +150,10 @@ class ClassicalForceProvider:
         self.nonbonded_exclusions = None if nonbonded_exclusions is None else str(nonbonded_exclusions).strip().lower()
         self.lj_14_scale = float(lj_14_scale)
         self.electrostatic_14_scale = float(electrostatic_14_scale)
+        self.bond_pairs = [(int(i), int(j)) for i, j in (bond_pairs or [])]
+        self.detect_bonds = bool(detect_bonds)
+        self.bond_detection_scale = float(bond_detection_scale)
+        self.type_tables = type_tables if type_tables is not None else ClassicalTypeTables()
         self._topology: ClassicalTopology | None = None
         self._bond_index = np.empty((0, 2), dtype=int)
         self._angle_index = np.empty((0, 3), dtype=int)
@@ -143,6 +178,22 @@ class ClassicalForceProvider:
             raise ValueError("Classical lj_14_scale must be non-negative")
         if self.electrostatic_14_scale < 0.0:
             raise ValueError("Classical electrostatic_14_scale must be non-negative")
+        if self.bond_detection_scale <= 0.0:
+            raise ValueError("Classical bond_detection_scale must be positive")
+        if self.detect_bonds and (self.bonds or self.bond_pairs):
+            raise ValueError("Classical detect_bonds cannot be combined with a bonds list")
+        if self.angles and self.type_tables.angle_types is not None:
+            raise ValueError("Classical angles and angle_types cannot be combined")
+        for k, r0 in self.type_tables.bond_types.values():
+            if k < 0:
+                raise ValueError("Classical bond_types force constants must be non-negative")
+            if r0 <= 0:
+                raise ValueError("Classical bond_types r0 must be positive")
+        for k, theta0 in (self.type_tables.angle_types or {}).values():
+            if k < 0:
+                raise ValueError("Classical angle_types force constants must be non-negative")
+            if not 0.0 < theta0 <= math.pi:
+                raise ValueError("Classical angle_types theta0 must be within (0, 180] degrees")
         if self.charges is not None and self.charges.shape != (len(self.atom_types),):
             raise ValueError("Classical charges length must match the number of atoms")
         for angle in self.angles:
@@ -243,7 +294,9 @@ class ClassicalForceProvider:
         """The bonded atom pairs, which define the molecules for the molecular pressure."""
         if self._topology is not None:
             return list(self._topology.bonds)
-        return [(bond.atom_i, bond.atom_j) for bond in self.bonds]
+        if self.detect_bonds:
+            raise ValueError("The classical topology is built on the first force call")
+        return [(bond.atom_i, bond.atom_j) for bond in self.bonds] + self.bond_pairs
 
     def _neighbor_pair_count(self, system: System) -> int:
         """Return the current number of candidate nonbonded pairs."""
@@ -260,7 +313,7 @@ class ClassicalForceProvider:
         return self._topology
 
     def _build_topology(self, system: System, state: State) -> ClassicalTopology:
-        """Check the explicit bonds and angles and collect them, with the nonbonded exclusions."""
+        """Collect the bonds and angles (explicit, by type table, detected) and the nonbonded exclusions."""
         natoms = system.natoms
         for bond in self.bonds:
             _validate_atom_index(bond.atom_i, natoms)
@@ -274,7 +327,39 @@ class ClassicalForceProvider:
         for angle in self.angles:
             for atom in (angle.atom_i, angle.atom_j, angle.atom_k):
                 _validate_atom_index(atom, natoms)
-        bonds = tuple((bond.atom_i, bond.atom_j) for bond in self.bonds)
+        pairs = (detect_bonds(system, state, self.bond_detection_scale, label="Classical")
+                 if self.detect_bonds else self.bond_pairs)
+        seen = {normalize_pair(bond.atom_i, bond.atom_j) for bond in self.bonds}
+        pair_k, pair_r0 = [], []
+        for i, j in pairs:
+            _validate_atom_index(i, natoms)
+            _validate_atom_index(j, natoms)
+            if i == j:
+                raise ValueError("Classical bond cannot connect an atom to itself")
+            key = normalize_pair(i, j)
+            if key in seen:
+                raise ValueError(f"Classical bond {key[0]}-{key[1]} is listed twice")
+            seen.add(key)
+            entry = self.type_tables.bond(self.atom_types[i], self.atom_types[j])
+            if entry is None:
+                raise ValueError(f"Classical bond_types has no entry for {self.atom_types[i]}-{self.atom_types[j]} "
+                                 f"(needed by atoms {i}-{j})")
+            pair_k.append(entry[0])
+            pair_r0.append(entry[1])
+        bonds = tuple((bond.atom_i, bond.atom_j) for bond in self.bonds) + tuple(pairs)
+        angle_atoms = [(angle.atom_i, angle.atom_j, angle.atom_k) for angle in self.angles]
+        angle_k = [angle.k_ev_per_rad2 for angle in self.angles]
+        angle_theta0 = [angle.theta0_rad for angle in self.angles]
+        if self.type_tables.angle_types is not None:
+            for i, j, k in generate_angles(natoms, list(bonds), label="Classical"):
+                entry = self.type_tables.angle(self.atom_types[i], self.atom_types[j], self.atom_types[k])
+                if entry is None:
+                    raise ValueError(
+                        f"Classical angle_types has no entry for {self.atom_types[i]}-{self.atom_types[j]}-"
+                        f"{self.atom_types[k]} (needed by atoms {i}-{j}-{k})")
+                angle_atoms.append((i, j, k))
+                angle_k.append(entry[0])
+                angle_theta0.append(entry[1])
         if self.nonbonded_exclusions is None:
             excluded = pair_keys(bonds, natoms) if self.exclude_bonded else np.array([], dtype=np.int64)
             one_four = np.array([], dtype=np.int64)
@@ -284,11 +369,11 @@ class ClassicalForceProvider:
             one_four = pair_keys(one_four_pairs(generate_torsions(natoms, list(bonds), label="Classical")), natoms)
         return ClassicalTopology(
             bonds=bonds,
-            bond_k=np.array([bond.k_ev_per_angstrom2 for bond in self.bonds], dtype=float),
-            bond_r0=np.array([bond.r0_angstrom for bond in self.bonds], dtype=float),
-            angles=tuple((angle.atom_i, angle.atom_j, angle.atom_k) for angle in self.angles),
-            angle_k=np.array([angle.k_ev_per_rad2 for angle in self.angles], dtype=float),
-            angle_theta0=np.array([angle.theta0_rad for angle in self.angles], dtype=float),
+            bond_k=np.array([bond.k_ev_per_angstrom2 for bond in self.bonds] + pair_k, dtype=float),
+            bond_r0=np.array([bond.r0_angstrom for bond in self.bonds] + pair_r0, dtype=float),
+            angles=tuple(angle_atoms),
+            angle_k=np.array(angle_k, dtype=float),
+            angle_theta0=np.array(angle_theta0, dtype=float),
             excluded_keys=excluded,
             one_four_keys=one_four,
         )
