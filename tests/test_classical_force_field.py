@@ -318,3 +318,73 @@ def test_a_flexible_water_cluster_conserves_energy():
         totals.append(state.energy + state.kinetic_energy(system.masses))
     drift = max(totals) - min(totals)
     assert drift < DRIFT_LIMIT_EV
+
+
+def _reference_detect_bonds(system, state, bond_detection_scale=1.2, label="UFF"):
+    """The original O(N^2) loop, kept as the reference for the vectorized detect_bonds."""
+    from itertools import combinations
+
+    from gqteaMD.forces.uff_parameters import COVALENT_RADII
+
+    bonds = []
+    for atom_i, atom_j in combinations(range(system.natoms), 2):
+        symbol_i, symbol_j = system.symbols[atom_i], system.symbols[atom_j]
+        if symbol_i not in COVALENT_RADII or symbol_j not in COVALENT_RADII:
+            raise ValueError(f"{label} bond detection has no covalent radius for {symbol_i}-{symbol_j}")
+        displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
+        distance = float(np.linalg.norm(displacement))
+        if 0.1 < distance <= bond_detection_scale * (COVALENT_RADII[symbol_i] + COVALENT_RADII[symbol_j]):
+            bonds.append((atom_i, atom_j))
+    return bonds
+
+
+def _random_water_box(per_side=5, spacing=3.1, seed=3):
+    """per_side^3 waters on a jittered grid with random orientations; molecules cross the box faces."""
+    from scipy.spatial.transform import Rotation
+
+    rng = np.random.default_rng(seed)
+    length = per_side * spacing
+    positions, symbols = [], []
+    for ix in range(per_side):
+        for iy in range(per_side):
+            for iz in range(per_side):
+                origin = (np.array([ix, iy, iz]) + 0.02) * spacing + rng.normal(0.0, 0.15, 3)
+                molecule = Rotation.random(random_state=int(rng.integers(1 << 30))).apply(WATER - WATER[0]) + origin
+                positions.append(molecule % length)
+                symbols += ["O", "H", "H"]
+    masses = np.array([15.999, 1.008, 1.008] * per_side**3)
+    return System(symbols, masses, Cell(length, length, length)), _state(np.vstack(positions))
+
+
+def test_detect_bonds_matches_the_reference_loop_on_a_periodic_water_box():
+    from gqteaMD.forces.topology import detect_bonds
+
+    system, state = _random_water_box()
+    assert system.natoms >= 300
+    # some molecule must be split by a box face, otherwise the test would not exercise the minimum image
+    split = [
+        (o, h) for o in range(0, system.natoms, 3) for h in (o + 1, o + 2)
+        if np.linalg.norm(state.positions[o] - state.positions[h]) > 2.0
+    ]
+    assert split
+    expected = _reference_detect_bonds(system, state)
+    assert len(expected) >= 2 * system.natoms // 3
+    assert detect_bonds(system, state) == expected
+    assert detect_bonds(system, state, 1.05, label="Classical") == _reference_detect_bonds(system, state, 1.05)
+
+
+def test_detect_bonds_refuses_an_element_without_a_radius_before_any_distance_work():
+    from gqteaMD.forces.topology import detect_bonds
+
+    cell = Cell(20.0, 20.0, 20.0)
+    state = _state(np.array([[1.0, 1, 1], [2.0, 1, 1], [3.0, 1, 1]]))
+    system = System(["O", "Na", "Cl"], np.array([16.0, 23.0, 35.5]), cell)
+    with pytest.raises(ValueError, match="Classical bond detection has no covalent radius for O-Na"):
+        detect_bonds(system, state, label="Classical")
+    system = System(["Na", "O", "H"], np.array([23.0, 16.0, 1.0]), cell)
+    with pytest.raises(ValueError, match="UFF bond detection has no covalent radius for Na-O"):
+        detect_bonds(system, state)
+    system = System(["Na", "O"], np.array([23.0, 16.0]), cell)
+    nan_state = _state(np.array([[np.nan, 0, 0], [1.0, 0, 0]]))
+    with pytest.raises(ValueError, match="has no covalent radius for Na-O"):
+        detect_bonds(system, nan_state)

@@ -7,6 +7,7 @@ from itertools import combinations
 import numpy as np
 
 from gqteaMD.core.state import State, System
+from gqteaMD.forces.neighbors import minimum_image_pairs
 from gqteaMD.forces.uff_parameters import COVALENT_RADII
 
 
@@ -37,20 +38,31 @@ def neighbors_by_atom(natoms: int, bonds: list[tuple[int, int]], label: str = "U
 def detect_bonds(
     system: System, state: State, bond_detection_scale: float = 1.2, label: str = "UFF"
 ) -> list[tuple[int, int]]:
-    """Detect covalent bonds from element radii and current distances."""
-    bonds: list[tuple[int, int]] = []
-    for atom_i, atom_j in combinations(range(system.natoms), 2):
-        symbol_i = system.symbols[atom_i]
-        symbol_j = system.symbols[atom_j]
-        if symbol_i not in COVALENT_RADII or symbol_j not in COVALENT_RADII:
-            raise ValueError(f"{label} has no bond-detection radius for {symbol_i}-{symbol_j}")
+    """Detect covalent bonds from element radii and current distances.
 
-        displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
-        distance = float(np.linalg.norm(displacement))
-        threshold = bond_detection_scale * (COVALENT_RADII[symbol_i] + COVALENT_RADII[symbol_j])
-        if 0.1 < distance <= threshold:
-            bonds.append((atom_i, atom_j))
-    return bonds
+    A pair is bonded when ``0.1 < distance <= scale * (r_i + r_j)`` (minimum image). The pairs come
+    as (i, j) with i < j in the order of ``itertools.combinations``. An element without a covalent
+    radius raises before any distance is computed.
+    """
+    symbols = system.symbols
+    if len(symbols) < 2:
+        return []
+    missing = [atom for atom, symbol in enumerate(symbols) if symbol not in COVALENT_RADII]
+    if missing:
+        # the first pair in combinations order that holds an element without a radius
+        atom_j = missing[0] if missing[0] > 0 else 1
+        raise ValueError(f"{label} bond detection has no covalent radius for {symbols[0]}-{symbols[atom_j]}")
+
+    radii = np.array([COVALENT_RADII[symbol] for symbol in symbols])
+    search_radius = bond_detection_scale * 2.0 * float(radii.max())
+    atoms_i, atoms_j = minimum_image_pairs(system.cell, state.positions, search_radius)
+    displacement = system.cell.minimum_image_displacement(state.positions[atoms_i] - state.positions[atoms_j])
+    distance = np.linalg.norm(displacement, axis=1)
+    threshold = bond_detection_scale * (radii[atoms_i] + radii[atoms_j])
+    keep = (distance > 0.1) & (distance <= threshold)
+    atoms_i, atoms_j = atoms_i[keep], atoms_j[keep]
+    order = np.lexsort((atoms_j, atoms_i))
+    return list(zip(atoms_i[order].tolist(), atoms_j[order].tolist()))
 
 
 def generate_angles(natoms: int, bonds: list[tuple[int, int]], label: str = "UFF") -> list[tuple[int, int, int]]:
