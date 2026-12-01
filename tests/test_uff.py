@@ -807,3 +807,10 @@ def test_dsf_conserves_energy_far_better_than_a_plain_coulomb_cutoff():
     plain, dsf = _nve_total_energy_range("plain"), _nve_total_energy_range("dsf")
     assert dsf < 0.2 * plain
     assert dsf < 0.2  # eV; an exploding fixture would fail here
+
+
+def test_uff_electrostatics_without_charges_is_refused_when_built():
+    with pytest.raises(ValueError, match="UFF electrostatics requires per-atom charges"):
+        UFFForceProvider(electrostatics=True)
+    assert UFFForceProvider(electrostatics=False).electrostatics is False
+    assert UFFForceProvider().electrostatics is False  # no charges: off by default

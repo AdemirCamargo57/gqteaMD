@@ -1027,7 +1027,7 @@ bond_detection_scale = 1.2
 cutoff_angstrom = 10.0
 # Optional explicit atom types, one for each atom in the XYZ file.
 atom_types = ["O_3", "H_", "H_"]
-# Optional per-atom charges, stored for future electrostatics support.
+# Optional per-atom charges (elementary charges); they enable electrostatics.
 charges = [-0.834, 0.417, 0.417]
 # Fixed-charge Coulomb electrostatics. If omitted, electrostatics turns on
 # automatically when charges are provided.
@@ -1092,7 +1092,8 @@ Fields:
   polar liquids such as water boxes; it needs `cutoff_angstrom`. Measured on a
   27-water box (5.0 angstrom cutoff, shifted Lennard-Jones, 0.5 fs, 150 fs NVE):
   the total energy varied by about 176 eV with `"plain"` and about 52 meV with
-  `"dsf"`.
+  `"dsf"`. It has no effect unless electrostatics is on (per-atom `charges`
+  given).
 - `dsf_alpha_per_angstrom`: the damping parameter alpha of `"dsf"` in 1/angstrom
   (default `0.2`, a common choice with 9-12 angstrom cutoffs). `0` gives the
   undamped shifted-force Coulomb potential.
@@ -1168,8 +1169,9 @@ You can also run UFF directly from an XYZ file:
 gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
 ```
 
-The current electrostatics implementation is a simple direct pairwise Coulomb
-term. It does not include Ewald/PME summation, dielectric screening,
+The current electrostatics implementation is a pairwise Coulomb term: the bare
+1/r cut at `cutoff_angstrom` (`coulomb = "plain"`) or the damped shifted-force
+potential (`coulomb = "dsf"`). It does not include Ewald/PME summation, dielectric screening,
 charge-equilibration, or long-range tail corrections.
 
 For cutoff nonbonded calculations, the UFF provider caches candidate pairs in a

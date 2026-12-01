@@ -19,7 +19,7 @@ pip install -e . --no-deps
 git config core.autocrlf false
 git config core.filemode false
 ```
-`environment.yml` pins Python 3.12 and lists the conda-forge packages: numpy, cclib, ase, the
+`environment.yml` pins Python 3.12 and lists the conda-forge packages: numpy, scipy, cclib, ase, the
 `xtb` executable, xtb-python and pytest (plus setuptools/wheel for the editable install).
 Gaussian 16 is not a conda package; source `g16.profile` (in `~/.bashrc`) so `g16` is on `PATH`.
 

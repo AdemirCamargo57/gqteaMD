@@ -852,7 +852,7 @@ bond_detection_scale = 1.2
 cutoff_angstrom = 10.0
 # Optional explicit atom types, one for each atom in the XYZ file.
 atom_types = [&quot;O_3&quot;, &quot;H_&quot;, &quot;H_&quot;]
-# Optional per-atom charges, stored for future electrostatics support.
+# Optional per-atom charges (elementary charges); they enable electrostatics.
 charges = [-0.834, 0.417, 0.417]
 # Fixed-charge Coulomb electrostatics. If omitted, electrostatics turns on
 # automatically when charges are provided.
@@ -916,7 +916,8 @@ and force both going smoothly to zero at the cutoff. Use it for periodic
 polar liquids such as water boxes; it needs <code>cutoff_angstrom</code>. Measured on a
 27-water box (5.0 angstrom cutoff, shifted Lennard-Jones, 0.5 fs, 150 fs NVE):
 the total energy varied by about 176 eV with <code>&quot;plain&quot;</code> and about 52 meV with
-<code>&quot;dsf&quot;</code>.</li>
+<code>&quot;dsf&quot;</code>. It has no effect unless electrostatics is on (per-atom <code>charges</code>
+given).</li>
 <li><code>dsf_alpha_per_angstrom</code>: the damping parameter alpha of <code>&quot;dsf&quot;</code> in 1/angstrom
 (default <code>0.2</code>, a common choice with 9-12 angstrom cutoffs). <code>0</code> gives the
 undamped shifted-force Coulomb potential.</li>
@@ -983,8 +984,9 @@ angles, torsions, and inversions.</li>
 <p>You can also run UFF directly from an XYZ file:</p>
 <pre><code class="language-bash">gqteaMD run examples/water.xyz --time-fs 10 --dt-fs 0.5 --force-provider uff
 </code></pre>
-<p>The current electrostatics implementation is a simple direct pairwise Coulomb
-term. It does not include Ewald/PME summation, dielectric screening,
+<p>The current electrostatics implementation is a pairwise Coulomb term: the bare
+1/r cut at <code>cutoff_angstrom</code> (<code>coulomb = &quot;plain&quot;</code>) or the damped shifted-force
+potential (<code>coulomb = &quot;dsf&quot;</code>). It does not include Ewald/PME summation, dielectric screening,
 charge-equilibration, or long-range tail corrections.</p>
 <p>For cutoff nonbonded calculations, the UFF provider caches candidate pairs in a
 Verlet neighbor list. This improves scaling for larger systems because

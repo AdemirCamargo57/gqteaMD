@@ -63,7 +63,7 @@ jobs:
         run: pip install -e . --no-deps
       - name: Record the package versions
         run: |
-          versions=$(micromamba list | awk '$1 ~ /^(python|numpy|cclib|ase|xtb|xtb-python|libopenblas|pytest)$/ {printf "%s %s (%s); ", $1, $2, $3}')
+          versions=$(micromamba list | awk '$1 ~ /^(python|numpy|scipy|cclib|ase|xtb|xtb-python|libopenblas|pytest)$/ {printf "%s %s (%s); ", $1, $2, $3}')
           echo "::notice title=drift environment::${versions}"
       - name: Tests
         run: bash .github/scripts/pytest-annotate.sh

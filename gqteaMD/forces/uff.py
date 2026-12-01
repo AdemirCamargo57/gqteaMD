@@ -122,6 +122,8 @@ class UFFForceProvider:
             raise ValueError('UFF coulomb = "dsf" requires cutoff_angstrom')
         if self.dsf_alpha_per_angstrom < 0.0:
             raise ValueError("UFF dsf_alpha_per_angstrom must be non-negative")
+        if self.electrostatics and self.charges_override is None:
+            raise ValueError("UFF electrostatics requires per-atom charges")
 
         self._neighbor_list = (
             VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
