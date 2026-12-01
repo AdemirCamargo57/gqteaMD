@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from gqteaMD.core.cell import Cell
+from gqteaMD.core.constraints import Rattle
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicAngle, HarmonicBond, LennardJonesType
 
@@ -466,3 +467,83 @@ def test_forces_with_nonzero_1_4_scales_match_finite_differences():
         result = provider.compute(system, state)
         assert result.metadata["lennard_jones_energy"] != 0.0 and result.metadata["electrostatic_energy"] != 0.0
         np.testing.assert_allclose(result.forces, _numeric_forces(provider, system, state), rtol=1e-6, atol=1e-8)
+
+
+# Total-energy drift of the periodic NVE test below over 400 steps, measured with the LJ energy shifted to
+# zero at the cutoff (the forces are the plain-cutoff forces): max-min 9.6e-4 eV, slope -6.3e-4 eV/ps (400 steps after 600 Bussi steps);
+# the limits are about 5x those. The unshifted production energy drifts about 0.03 eV/ps because every pair
+# crossing the 6 A cutoff jumps by u_LJ(r_c); that jump noise is physics of the plain LJ cutoff, not an
+# integration error, and the shift removes it so that this test checks force/energy consistency.
+PERIODIC_NVE_RANGE_LIMIT_EV = 5e-3
+PERIODIC_NVE_SLOPE_LIMIT_EV_PER_PS = 3e-3
+
+
+def test_a_periodic_tip3p_box_conserves_energy_on_the_production_path(monkeypatch):
+    """64 flexible TIP3P waters, DSF, neighbor list, tail correction, RATTLE O-H bonds, 0.5 fs, NVE."""
+    import gqteaMD.forces.classical as classical_module
+    from gqteaMD.core.constraints import detect_h_bond_constraints
+    from gqteaMD.core.velocities import initial_velocities
+    from gqteaMD.forces.classical_params import build_classical_provider
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.thermostats.bussi import BussiThermostat
+
+    n_side, spacing = 4, 3.1
+    rng = np.random.default_rng(5)
+    blocks = []
+    for a in range(n_side):
+        for b in range(n_side):
+            for c in range(n_side):
+                q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                blocks.append((np.array([a, b, c]) + 0.5) * spacing + (WATER - WATER.mean(axis=0)) @ q.T)
+    box = n_side * spacing
+    positions = np.concatenate(blocks) % box
+    n = n_side**3
+    symbols = ["O", "H", "H"] * n
+    cell = Cell(box, box, box)
+    constraints = tuple(detect_h_bond_constraints(symbols, cell, positions))
+    system = System(symbols, np.array([15.999, 1.008, 1.008] * n), cell, constraints)
+    config = {
+        "type": "classical", "energy_unit": "kcal/mol", "atom_types": {"repeat": ["OW", "HW", "HW"]},
+        "detect_bonds": True, "type_charges": {"OW": -0.834, "HW": 0.417},
+        "cutoff_angstrom": 6.0, "coulomb": "dsf", "dsf_alpha_per_angstrom": 0.2, "tail_correction": True,
+        "lennard_jones": {"OW": {"epsilon": 0.1521, "sigma_angstrom": 3.1507}},
+        "bond_types": {"OW-HW": {"k": 1106.0, "r0": 0.9572}},
+        "angle_types": {"HW-OW-HW": {"k": 200.0, "theta0": 104.52}},
+    }
+    provider = build_classical_provider(config, symbols)
+    assert provider._neighbor_list is not None and provider.tail_correction and cell.lengths.min() / 2 >= 6.0
+    plain_frame = State(positions, np.zeros_like(positions), np.zeros_like(positions))
+    plain_forces = provider.compute(system, plain_frame).forces
+
+    plain_lj = classical_module.lennard_jones_12_6
+
+    def shifted_lj(d, epsilon, sigma):
+        """The plain kernel with its energy shifted to zero at the cutoff; the force is untouched."""
+        energy, force = plain_lj(d, epsilon, sigma)
+        ratio6 = (sigma / 6.0) ** 6
+        return energy - 4.0 * epsilon * (ratio6 * ratio6 - ratio6), force
+
+    monkeypatch.setattr(classical_module, "lennard_jones_12_6", shifted_lj)
+    np.testing.assert_array_equal(provider.compute(system, plain_frame).forces, plain_forces)
+
+    dt = 0.5
+    start_positions, start_velocities = Rattle(constraints).satisfy(
+        cell, system.masses, positions, initial_velocities(system, positions, 50.0, seed=4))
+    state = State(start_positions, start_velocities, np.zeros_like(positions))
+    integrator = VelocityVerletIntegrator(dt)
+    result = provider.compute(system, state)
+    state = state.with_updates(forces=result.forces, energy=result.energy)
+    # pre-relax: a short thermostatted run, so the NVE run does not start from the lattice
+    thermostat = BussiThermostat(300.0, 50.0, dt, seed=2)
+    for _step in range(600):
+        state = integrator.step(system, state, provider)
+        state = thermostat.apply(system, state)
+    totals = []
+    for _step in range(400):
+        state = integrator.step(system, state, provider)
+        totals.append(state.energy + state.kinetic_energy(system.masses))
+    totals = np.array(totals)
+    times_ps = dt * 1e-3 * np.arange(1, len(totals) + 1)
+    slope = float(np.polyfit(times_ps, totals, 1)[0])
+    assert totals.max() - totals.min() < PERIODIC_NVE_RANGE_LIMIT_EV
+    assert abs(slope) < PERIODIC_NVE_SLOPE_LIMIT_EV_PER_PS
