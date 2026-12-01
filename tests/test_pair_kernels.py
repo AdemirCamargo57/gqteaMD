@@ -90,3 +90,33 @@ def test_pair_displacements_use_the_minimum_image():
     positions = np.array([[0.5, 5.0, 5.0], [9.5, 5.0, 5.0]])
     d = pair_displacements(cell, positions, np.array([0]), np.array([1]))
     np.testing.assert_allclose(d, [[1.0, 0.0, 0.0]])
+
+
+def test_dsf_force_is_minus_the_energy_gradient():
+    from gqteaMD.forces.pair_kernels import coulomb_dsf
+
+    d = _vectors(high=8.5)
+    charge_products = np.random.default_rng(6).uniform(-0.5, 0.5, len(d))
+    _assert_force_is_minus_gradient(coulomb_dsf, d, charge_products, 0.2, 9.0)
+    _assert_force_is_minus_gradient(coulomb_dsf, d, charge_products, 0.0, 9.0)
+
+
+def test_dsf_energy_and_force_vanish_at_the_cutoff():
+    from gqteaMD.forces.pair_kernels import coulomb_dsf
+
+    energy, force = coulomb_dsf(np.array([[0.0, 9.0, 0.0]]), np.array([0.7]), 0.25, 9.0)
+    assert energy[0] == pytest.approx(0.0, abs=1e-12)
+    np.testing.assert_allclose(force, 0.0, atol=1e-12)
+    inside, _ = coulomb_dsf(np.array([[0.0, 8.99, 0.0]]), np.array([0.7]), 0.25, 9.0)
+    assert abs(inside[0]) < 1e-5  # the energy approaches zero quadratically
+
+
+def test_dsf_without_damping_is_shifted_force_coulomb():
+    """alpha = 0: E = k q_i q_j (1/r - 1/R_c + (r - R_c)/R_c^2)."""
+    from gqteaMD.forces.pair_kernels import coulomb_dsf
+
+    r, cutoff = 4.0, 9.0
+    energy, force = coulomb_dsf(np.array([[r, 0.0, 0.0]]), np.array([-0.8]), 0.0, cutoff)
+    k = COULOMB_EV_ANGSTROM_PER_E2 * -0.8
+    assert energy[0] == pytest.approx(k * (1.0 / r - 1.0 / cutoff + (r - cutoff) / cutoff**2), rel=1e-12)
+    assert force[0, 0] == pytest.approx(k * (1.0 / r**2 - 1.0 / cutoff**2), rel=1e-12)

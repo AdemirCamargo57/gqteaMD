@@ -12,6 +12,7 @@ raise a clear error for coincident atoms.
 from __future__ import annotations
 
 import numpy as np
+from scipy.special import erfc
 
 from gqteaMD.core.cell import Cell
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
@@ -72,3 +73,25 @@ def coulomb_plain(d: np.ndarray, charge_products: np.ndarray) -> tuple[np.ndarra
     distance = np.sqrt(distance2)
     prefactor = COULOMB_EV_ANGSTROM_PER_E2 * charge_products
     return prefactor / distance, (prefactor / (distance2 * distance))[:, None] * d
+
+
+def coulomb_dsf(
+    d: np.ndarray, charge_products: np.ndarray, alpha: float, cutoff: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Damped shifted-force Coulomb (Fennell and Gezelter, J. Chem. Phys. 124, 234104, 2006).
+
+    E(r) = k q_i q_j [erfc(a r)/r - erfc(a R_c)/R_c + C (r - R_c)] for r <= R_c, with
+    C = erfc(a R_c)/R_c^2 + (2a/sqrt(pi)) exp(-a^2 R_c^2)/R_c, so that energy and force are
+    zero at the cutoff. The caller passes only pairs within the cutoff. alpha = 0 gives the
+    shifted-force Coulomb potential.
+    """
+    distance2 = _distance2(d)
+    distance = np.sqrt(distance2)
+    gaussian_factor = 2.0 * alpha / np.sqrt(np.pi)
+    shift_force = erfc(alpha * cutoff) / cutoff**2 + gaussian_factor * np.exp(-((alpha * cutoff) ** 2)) / cutoff
+    prefactor = COULOMB_EV_ANGSTROM_PER_E2 * charge_products
+    energy = prefactor * (erfc(alpha * distance) / distance - erfc(alpha * cutoff) / cutoff + shift_force * (distance - cutoff))
+    radial = prefactor * (
+        erfc(alpha * distance) / distance2 + gaussian_factor * np.exp(-((alpha * distance) ** 2)) / distance - shift_force
+    )
+    return energy, (radial / distance)[:, None] * d

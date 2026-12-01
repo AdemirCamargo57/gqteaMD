@@ -10,6 +10,8 @@ dependencies:
   # runtime
   - numpy>=1.26
   - cclib>=1.8.1
+  # the damped shifted-force Coulomb of UFF (scipy.special.erfc)
+  - scipy>=1.11
   # xTB force provider: the xtb executable (XTBCommandForceProvider) and
   # xtb-python with ASE (XTBForceProvider)
   - xtb
