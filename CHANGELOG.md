@@ -20,6 +20,14 @@ spirit: before 1.0, a minor version may change the input or the results.
   thermostat. With another thermostat or chain length, an older `RESTART`, or a `GEOMETRY` from a
   later step than `RESTART`, the thermostat starts fresh as before, and the run prints a note.
 
+### Changed
+- Classical and UFF nonbonded forces (Lennard-Jones, Coulomb) are vectorized over pairs, and the
+  classical provider gains the Verlet neighbor list UFF had (`use_neighbor_list`,
+  `neighbor_skin_angstrom`, on by default with a cutoff): a 256-atom liquid-argon box takes
+  1.3 ms per force call instead of 440 ms, and UFF boxes are about 9 times faster, with the same
+  energies and forces (to 1e-10). Invalid classical Lennard-Jones parameters are now refused
+  when the input is read.
+
 ## 0.11.0 — 2026-11-30
 
 Ensembles of runs, a Nose-Hoover chain thermostat with a logged conserved energy, and analytic (7x faster) UFF forces.

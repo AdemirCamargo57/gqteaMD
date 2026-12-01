@@ -933,6 +933,8 @@ Example:
 type = "classical"
 cutoff_angstrom = 10.0
 exclude_bonded = true
+use_neighbor_list = true       # default
+neighbor_skin_angstrom = 2.0   # default
 bonds = [
   { atoms = [0, 1], k_ev_per_angstrom2 = 45.0, r0_angstrom = 0.9572 },
   { atoms = [0, 2], k_ev_per_angstrom2 = 45.0, r0_angstrom = 0.9572 },
@@ -965,6 +967,13 @@ Fields:
   periodic images would be missed silently.
 - `exclude_bonded`: when `true`, directly bonded atom pairs are skipped in the
   Lennard-Jones calculation.
+- `use_neighbor_list`: when `true` (the default) and a cutoff is set, gqteaMD keeps a
+  Verlet list of the pairs within `cutoff_angstrom + neighbor_skin_angstrom` and rebuilds
+  it only when an atom has moved more than half the skin. Without a cutoff every pair is
+  computed. The nonbonded forces are vectorized either way: a 256-atom liquid-argon box
+  takes about 1.3 ms per force call (was 440 ms).
+- `neighbor_skin_angstrom`: the extra distance of the list (default `2.0`). A larger skin
+  means fewer rebuilds but more pairs per step.
 
 Run the included classical example with:
 
@@ -1674,7 +1683,6 @@ The first version does not yet include:
 - Constraints other than fixed bond lengths (angles, rigid groups); bond
   constraints are available (`[constraints]`).
 - Standard force-field topology readers.
-- Neighbor lists for large classical simulations.
 - Native periodic quantum backend.
 - Parallel force calculations.
 - Advanced trajectory formats.
