@@ -1,7 +1,8 @@
 # A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi thermostat,
-# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.72 g/cm^3 and the
-# barostat compresses it. UFF is not parameterized for liquid water: the density it reaches is
-# UFF's, not water's. Made by tools/make_water_box.py.
+# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.70 g/cm^3.
+# UFF is not a water model: with it this box is above 1 bar at that density (about +280 bar on
+# average) and the barostat lets it expand slowly (0.685 g/cm^3 after 10 ps, not yet at
+# equilibrium). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
 [input]
 xyz = "water_box.xyz"
 

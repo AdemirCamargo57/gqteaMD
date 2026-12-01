@@ -8,6 +8,15 @@ import pytest
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 
 
+def _set_key(lines, key, value):
+    """Replace the first line that starts with `key =`; fail if the example no longer has it."""
+    for index, line in enumerate(lines):
+        if line.startswith(f"{key} ="):
+            lines[index] = f"{key} = {value}"
+            return
+    raise AssertionError(f"the example has no '{key} =' line")
+
+
 @pytest.mark.parametrize(
     "toml, xyz, log, steps",
     [
@@ -19,10 +28,10 @@ def test_an_npt_example_runs(tmp_path, toml, xyz, log, steps):
     from gqteaMD.cli import run_config_command
 
     shutil.copy(EXAMPLES / xyz, tmp_path / xyz)
-    text = (EXAMPLES / toml).read_text(encoding="utf-8")
-    lines = [f"steps = {steps}" if line.startswith("steps =") else line for line in text.splitlines()]
-    lines = [f"log_interval = 10" if line.startswith("log_interval =") else line for line in lines]
-    lines = [f"barostat_interval = 5" if line.startswith("barostat_interval =") else line for line in lines]
+    lines = (EXAMPLES / toml).read_text(encoding="utf-8").splitlines()
+    _set_key(lines, "steps", steps)
+    _set_key(lines, "log_interval", 10)
+    _set_key(lines, "barostat_interval", 5)
     (tmp_path / toml).write_text("\n".join(lines) + "\n", encoding="utf-8")
     run_config_command(tmp_path / toml)
     rows = (tmp_path / log).read_text().splitlines()

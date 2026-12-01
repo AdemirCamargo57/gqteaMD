@@ -1,19 +1,20 @@
-"""Write examples/water_box.xyz (216 clash-free, randomly oriented waters at 0.72 g/cm^3) and
+"""Write examples/water_box.xyz (216 clash-free, randomly oriented waters at 0.70 g/cm^3) and
 examples/uff_water_box_npt.toml (UFF, DSF Coulomb, H-bond constraints, NPT at 300 K and 1 bar)."""
 
 from pathlib import Path
 
 import numpy as np
 
-SPACING = 3.5  # angstrom between water centers: 0.72 g/cm^3, so the barostat has to compress
+SPACING = 3.5  # angstrom between water centers: 0.70 g/cm^3
 SIDE = 6  # 6 x 6 x 6 = 216 waters, box 21.0 angstrom
 MIN_DISTANCE = 2.0  # angstrom between atoms of different waters
 CHARGES = (-0.834, 0.417, 0.417)  # TIP3P
 
 TOML = """# A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi thermostat,
-# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.72 g/cm^3 and the
-# barostat compresses it. UFF is not parameterized for liquid water: the density it reaches is
-# UFF's, not water's. Made by tools/make_water_box.py.
+# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.70 g/cm^3.
+# UFF is not a water model: with it this box is above 1 bar at that density (about +280 bar on
+# average) and the barostat lets it expand slowly (0.685 g/cm^3 after 10 ps, not yet at
+# equilibrium). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
 [input]
 xyz = "water_box.xyz"
 
@@ -83,7 +84,7 @@ def main() -> None:
                 placed.append(molecule)
     positions = np.concatenate(placed) % box
     symbols = ["O", "H", "H"] * len(placed)
-    lines = [str(len(positions)), f"{len(placed)} waters, box {box:.2f} angstrom, 0.72 g/cm^3"]
+    lines = [str(len(positions)), f"{len(placed)} waters, box {box:.2f} angstrom, 0.70 g/cm^3"]
     lines += [f"{s} {x:12.6f} {y:12.6f} {z:12.6f}" for s, (x, y, z) in zip(symbols, positions)]
     (root / "examples" / "water_box.xyz").write_text("\n".join(lines) + "\n", encoding="utf-8")
     rows = ["  " + ", ".join(f"{q}" for q in CHARGES) + "," for _ in placed]
