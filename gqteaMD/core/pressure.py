@@ -15,6 +15,12 @@ from gqteaMD.core.units import (
 )
 
 
+def require_virial(provider: object, purpose: str) -> None:
+    """Refuse a force provider without a virial (only classical and UFF have one), before any force call."""
+    if getattr(provider, "molecule_bonds", None) is None:
+        raise ValueError(f"{purpose} needs a force provider that computes the virial (classical or uff)")
+
+
 class PressureCalculator:
     """P = (2 K_com + tr W_mol) / (3 V), the molecular pressure.
 
@@ -30,6 +36,12 @@ class PressureCalculator:
         """Find the molecules from the bonds plus the constraints of the system."""
         pairs = [tuple(bond) for bond in bonds] + [constraint.pair for constraint in system.constraints]
         self.molecules = Molecules(system.natoms, pairs)
+
+    @classmethod
+    def for_provider(cls, system: System, provider: object, purpose: str) -> "PressureCalculator":
+        """A calculator whose molecules come from the provider's bonds (call after its first force call)."""
+        require_virial(provider, purpose)
+        return cls(system, provider.molecule_bonds())
 
     def pressure(self, system: System, state: State) -> float:
         """The instantaneous molecular pressure in eV/angstrom^3."""

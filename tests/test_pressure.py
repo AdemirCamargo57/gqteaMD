@@ -197,3 +197,34 @@ def test_a_dilute_lj_gas_follows_the_second_virial_coefficient():
     z, expected = _lj_gas_compressibility()
     assert z == pytest.approx(expected, abs=0.015)
     assert z < 0.975  # the attraction is seen: an ideal gas would give (N-1)/N = 0.995
+
+
+def test_a_provider_without_a_virial_is_refused_before_any_force_call():
+    from gqteaMD.forces.base import ForceResult
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.simulation.engine import Simulation
+
+    class Counting:
+        calls = 0
+
+        def compute(self, system, state):
+            Counting.calls += 1
+            return ForceResult(energy=0.0, forces=np.zeros_like(state.positions))
+
+    system, state = _argon_box()
+    simulation = Simulation(system, state, VelocityVerletIntegrator(1.0), Counting(), log_pressure=True)
+    with pytest.raises(ValueError, match=r"\[output\] log_pressure needs a force provider that computes the virial"):
+        simulation.run(1, log_path=None)
+    assert Counting.calls == 0
+
+
+def test_a_pressure_calculator_for_a_provider():
+    from gqteaMD.core.pressure import PressureCalculator
+
+    system, state = _argon_box()
+    bonds = [HarmonicBond(0, 1, 1.0, 4.2)]
+    provider = ClassicalForceProvider(["Ar"] * system.natoms, bonds, {"Ar": ARGON}, cutoff_angstrom=8.0)
+    calculator = PressureCalculator.for_provider(system, provider, "The barostat")
+    assert calculator.molecules.count == system.natoms - 1
+    with pytest.raises(ValueError, match="The barostat needs a force provider that computes the virial"):
+        PressureCalculator.for_provider(system, object(), "The barostat")

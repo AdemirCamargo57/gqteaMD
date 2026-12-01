@@ -7,7 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
-from gqteaMD.core.pressure import PressureCalculator, density_g_cm3
+from gqteaMD.core.pressure import PressureCalculator, density_g_cm3, require_virial
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
@@ -76,6 +76,8 @@ class Simulation:
             raise ValueError("Log interval must be positive")
         if restart_interval is not None and restart_interval <= 0:
             raise ValueError("Restart interval must be positive")
+        if self.log_pressure:
+            require_virial(self.force_provider, "[output] log_pressure")
         calculation_time_s = 0.0
         if self.state.energy is None or (self.log_pressure and self.state.virial is None):
             calculation_started = perf_counter()
@@ -224,10 +226,7 @@ class Simulation:
     def _pressure_bar(self) -> float:
         """The molecular pressure of the current state (molecules from the provider's bonds)."""
         if self._pressure is None:
-            molecule_bonds = getattr(self.force_provider, "molecule_bonds", None)
-            if molecule_bonds is None or self.state.virial is None:
-                raise ValueError("[output] log_pressure needs a force provider that computes the virial (classical or uff)")
-            self._pressure = PressureCalculator(self.system, molecule_bonds())
+            self._pressure = PressureCalculator.for_provider(self.system, self.force_provider, "[output] log_pressure")
         return self._pressure.pressure_bar(self.system, self.state)
 
     def _write_restart_if_needed(
