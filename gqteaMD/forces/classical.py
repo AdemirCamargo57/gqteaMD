@@ -9,7 +9,7 @@ import numpy as np
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.neighbors import VerletList
-from gqteaMD.forces.pair_kernels import lennard_jones_12_6, pair_displacements, reduce_pairs
+from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, pair_displacements, reduce_pairs
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,7 @@ class ClassicalForceProvider:
         exclude_bonded: bool = True,
         use_neighbor_list: bool = True,
         neighbor_skin_angstrom: float = 2.0,
+        tail_correction: bool = False,
     ):
         """Store force-field parameters, check them, and set up the nonbonded pair tables."""
         self.atom_types = list(atom_types)
@@ -51,12 +52,15 @@ class ClassicalForceProvider:
         self.exclude_bonded = bool(exclude_bonded)
         self.use_neighbor_list = bool(use_neighbor_list)
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
+        self.tail_correction = bool(tail_correction)
         self._bonded_pairs = {tuple(sorted((bond.atom_i, bond.atom_j))) for bond in self.bonds}
         natoms = len(self.atom_types)
         self._bonded_keys = np.array(sorted(a * natoms + b for a, b in self._bonded_pairs), dtype=np.int64)
 
         if self.cutoff_angstrom is not None and self.cutoff_angstrom <= 0:
             raise ValueError("Classical cutoff_angstrom must be positive")
+        if self.tail_correction and self.cutoff_angstrom is None:
+            raise ValueError("Classical tail_correction requires cutoff_angstrom")
         if self.neighbor_skin_angstrom < 0.0:
             raise ValueError("Classical neighbor_skin_angstrom must be non-negative")
         for params in self.lennard_jones.values():
@@ -71,6 +75,12 @@ class ClassicalForceProvider:
                                   for t in self.atom_types])
         self._sigma = np.array([self.lennard_jones[t].sigma_angstrom if t in self.lennard_jones else 1.0
                                 for t in self.atom_types])
+        lj_types = sorted({t for t in self.atom_types if t in self.lennard_jones})
+        self._tail_counts = np.array([self.atom_types.count(t) for t in lj_types], dtype=float)
+        type_epsilon = np.array([self.lennard_jones[t].epsilon_ev for t in lj_types])
+        type_sigma = np.array([self.lennard_jones[t].sigma_angstrom for t in lj_types])
+        self._tail_epsilon = np.sqrt(np.outer(type_epsilon, type_epsilon))
+        self._tail_sigma = 0.5 * np.add.outer(type_sigma, type_sigma)
         self._neighbor_list = (
             VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
             if self.use_neighbor_list and self.cutoff_angstrom is not None
@@ -87,7 +97,14 @@ class ClassicalForceProvider:
         virial = np.zeros((3, 3))
         bond_energy = self._compute_bonds(system, state, forces, virial)
         lj_energy = self._compute_lennard_jones(system, state, forces, virial)
-        energy = bond_energy + lj_energy
+        tail_energy = 0.0
+        if self.tail_correction:
+            volume = system.cell.volume
+            tail_energy, tail_pressure = lj_tail_correction(
+                self._tail_counts, self._tail_epsilon, self._tail_sigma, self.cutoff_angstrom, volume
+            )
+            virial += tail_pressure * volume * np.eye(3)
+        energy = bond_energy + lj_energy + tail_energy
         return ForceResult(
             energy=energy,
             forces=forces,
@@ -95,6 +112,7 @@ class ClassicalForceProvider:
                 "provider": "classical",
                 "bond_energy": bond_energy,
                 "lennard_jones_energy": lj_energy,
+                "tail_energy": tail_energy,
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
                 "neighbor_pair_count": self._neighbor_pair_count(system),

@@ -251,3 +251,22 @@ def test_classical_molecule_bonds_are_its_bonds():
 
     _system, _state, types, lj, bonds = _mixed_box()
     assert ClassicalForceProvider(types, bonds, lj).molecule_bonds() == [(b.atom_i, b.atom_j) for b in bonds]
+
+
+def test_classical_tail_correction_adds_its_energy_and_pressure():
+    from gqteaMD.forces.classical import ClassicalForceProvider
+    from gqteaMD.forces.pair_kernels import lj_tail_correction
+
+    system, state, types, lj, bonds = _mixed_box()
+    plain = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5).compute(system, state)
+    tailed = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5, tail_correction=True).compute(system, state)
+    counts = np.array([types.count("Ar"), types.count("Kr")])
+    eps = np.sqrt(np.outer([0.0104, 0.0141], [0.0104, 0.0141]))
+    sigma = 0.5 * np.add.outer([3.40, 3.65], [3.40, 3.65])
+    volume = system.cell.volume
+    energy, pressure = lj_tail_correction(counts, eps, sigma, 8.5, volume)
+    assert tailed.energy - plain.energy == pytest.approx(energy, rel=1e-12)
+    assert tailed.metadata["tail_energy"] == pytest.approx(energy, rel=1e-12)
+    np.testing.assert_allclose(tailed.virial - plain.virial, pressure * volume * np.eye(3), rtol=1e-12, atol=1e-15)
+    with pytest.raises(ValueError, match="Classical tail_correction requires cutoff_angstrom"):
+        ClassicalForceProvider(types, bonds, lj, tail_correction=True)

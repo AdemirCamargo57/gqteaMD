@@ -862,3 +862,38 @@ def test_uff_molecule_bonds_are_its_topology_bonds():
         provider.molecule_bonds()
     provider.compute(system, state)
     assert provider.molecule_bonds() == list(provider.topology.bonds)
+
+
+def test_uff_tail_correction_adds_its_energy_and_pressure():
+    from gqteaMD.forces.pair_kernels import lj_tail_correction
+    from gqteaMD.forces.uff import _params
+    from gqteaMD.forces.uff_parameters import KCAL_PER_MOL_TO_EV
+
+    system, state, charges = _ethanol_box()
+    plain = UFFForceProvider(cutoff_angstrom=6.5, charges=charges)
+    tailed = UFFForceProvider(cutoff_angstrom=6.5, charges=charges, tail_correction=True)
+    a, b = plain.compute(system, state), tailed.compute(system, state)
+    atom_types = tailed.topology.atom_types
+    kinds = sorted(set(atom_types))
+    counts = np.array([atom_types.count(t) for t in kinds])
+    x = np.array([_params(t).x1 for t in kinds])
+    depth = np.array([_params(t).d1_kcal_per_mol for t in kinds]) * KCAL_PER_MOL_TO_EV
+    sigma = np.sqrt(np.outer(x, x)) / 2.0 ** (1.0 / 6.0)
+    energy, pressure = lj_tail_correction(counts, np.sqrt(np.outer(depth, depth)), sigma, 6.5, system.cell.volume)
+    assert b.energy - a.energy == pytest.approx(energy, rel=1e-12)
+    np.testing.assert_allclose(b.virial - a.virial, pressure * system.cell.volume * np.eye(3), rtol=1e-12, atol=1e-15)
+    with pytest.raises(ValueError, match="UFF tail_correction requires cutoff_angstrom"):
+        UFFForceProvider(tail_correction=True)
+    with pytest.raises(ValueError, match='UFF tail_correction cannot be combined with lj_cutoff_mode = "shift"'):
+        UFFForceProvider(cutoff_angstrom=6.5, tail_correction=True, lj_cutoff_mode="shift")
+
+
+def test_toml_tail_correction_keys():
+    from gqteaMD.cli import _build_classical_force_provider, _build_uff_force_provider
+
+    assert _build_uff_force_provider({"type": "uff", "cutoff_angstrom": 6.0, "tail_correction": True}).tail_correction
+    assert not _build_uff_force_provider({"type": "uff"}).tail_correction
+    classical = _build_classical_force_provider(
+        {"force_provider": {"type": "classical", "cutoff_angstrom": 8.0, "tail_correction": True}}, ["Ar"]
+    )
+    assert classical.tail_correction

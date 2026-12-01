@@ -672,6 +672,7 @@ def _build_uff_force_provider(provider_config: dict) -> UFFForceProvider:
         neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
         coulomb=str(provider_config.get("coulomb", "plain")),
         dsf_alpha_per_angstrom=float(provider_config.get("dsf_alpha_per_angstrom", 0.2)),
+        tail_correction=_config_bool(provider_config.get("tail_correction", False)),
     )
 
 
@@ -745,6 +746,7 @@ def _build_classical_force_provider(config: dict, symbols: list[str]) -> Classic
         cutoff_angstrom=None if cutoff is None else float(cutoff),
         exclude_bonded=exclude_bonded,
         use_neighbor_list=_config_bool(provider_config.get("use_neighbor_list", True)),
+        tail_correction=_config_bool(provider_config.get("tail_correction", False)),
         neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
     )
 

@@ -95,3 +95,23 @@ def coulomb_dsf(
         erfc(alpha * distance) / distance2 + gaussian_factor * np.exp(-((alpha * distance) ** 2)) / distance - shift_force
     )
     return energy, (radial / distance)[:, None] * d
+
+
+def lj_tail_correction(
+    counts: np.ndarray, epsilon: np.ndarray, sigma: np.ndarray, cutoff: float, volume: float
+) -> tuple[float, float]:
+    """Energy (eV) and pressure (eV/angstrom^3) of 12-6 Lennard-Jones beyond the cutoff.
+
+    For a homogeneous fluid (g(r) = 1 beyond the cutoff), summed over ordered type pairs:
+    E = (8 pi / 3V) sum N_a N_b eps sigma^3 [(1/3)(sigma/R_c)^9 - (sigma/R_c)^3],
+    P = (16 pi / 3V^2) sum N_a N_b eps sigma^3 [(2/3)(sigma/R_c)^9 - (sigma/R_c)^3].
+    """
+    counts = np.asarray(counts, dtype=float)
+    epsilon = np.asarray(epsilon, dtype=float)
+    sigma = np.asarray(sigma, dtype=float)
+    ratio3 = (sigma / cutoff) ** 3
+    ratio9 = ratio3**3
+    weight = np.outer(counts, counts) * epsilon * sigma**3
+    energy = 8.0 * np.pi / (3.0 * volume) * float(np.sum(weight * (ratio9 / 3.0 - ratio3)))
+    pressure = 16.0 * np.pi / (3.0 * volume**2) * float(np.sum(weight * (2.0 / 3.0 * ratio9 - ratio3)))
+    return energy, pressure

@@ -13,7 +13,14 @@ from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.neighbors import VerletList
-from gqteaMD.forces.pair_kernels import coulomb_dsf, coulomb_plain, pair_displacements, reduce_pairs, uff_lennard_jones
+from gqteaMD.forces.pair_kernels import (
+    coulomb_dsf,
+    coulomb_plain,
+    lj_tail_correction,
+    pair_displacements,
+    reduce_pairs,
+    uff_lennard_jones,
+)
 from gqteaMD.forces.uff_parameters import (
     COVALENT_RADII,
     KCAL_PER_MOL_TO_EV,
@@ -81,6 +88,7 @@ class UFFForceProvider:
         neighbor_skin_angstrom: float = 2.0,
         coulomb: str = "plain",
         dsf_alpha_per_angstrom: float = 0.2,
+        tail_correction: bool = False,
     ):
         """Configure topology detection and optional nonbonded cutoff."""
         self.bond_detection_scale = float(bond_detection_scale)
@@ -101,6 +109,7 @@ class UFFForceProvider:
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
         self.coulomb = str(coulomb).strip().lower()
         self.dsf_alpha_per_angstrom = float(dsf_alpha_per_angstrom)
+        self.tail_correction = bool(tail_correction)
         self._topology: UFFTopology | None = None
 
         if self.bond_detection_scale <= 0:
@@ -123,6 +132,10 @@ class UFFForceProvider:
             raise ValueError('UFF coulomb = "dsf" requires cutoff_angstrom')
         if self.dsf_alpha_per_angstrom < 0.0:
             raise ValueError("UFF dsf_alpha_per_angstrom must be non-negative")
+        if self.tail_correction and self.cutoff_angstrom is None:
+            raise ValueError("UFF tail_correction requires cutoff_angstrom")
+        if self.tail_correction and self.lj_cutoff_mode == "shift":
+            raise ValueError('UFF tail_correction cannot be combined with lj_cutoff_mode = "shift"')
         if self.electrostatics and self.charges_override is None:
             raise ValueError("UFF electrostatics requires per-atom charges")
 
@@ -179,8 +192,17 @@ class UFFForceProvider:
         # molecule in one piece (exact, whatever the origin of each molecule)
         assert self._molecules is not None
         virial += self._molecules.local_positions(system.cell, state.positions).T @ bonded
+        tail_energy = 0.0
+        if self.tail_correction:
+            assert self.cutoff_angstrom is not None
+            counts, epsilon, sigma = self._tail_tables()
+            volume = system.cell.volume
+            tail_energy, tail_pressure = lj_tail_correction(counts, epsilon, sigma, self.cutoff_angstrom, volume)
+            virial += tail_pressure * volume * np.eye(3)
         forces = bonded + nonbonded
-        energy = bond_energy + angle_energy + torsion_energy + inversion_energy + lj_energy + electrostatic_energy
+        energy = (
+            bond_energy + angle_energy + torsion_energy + inversion_energy + lj_energy + electrostatic_energy + tail_energy
+        )
         return ForceResult(
             energy=energy,
             forces=forces,
@@ -205,12 +227,23 @@ class UFFForceProvider:
                 "coulomb": self.coulomb,
                 "dsf_alpha_per_angstrom": self.dsf_alpha_per_angstrom,
                 "lj_cutoff_mode": self.lj_cutoff_mode,
+                "tail_correction": self.tail_correction,
+                "tail_energy": tail_energy,
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
                 "neighbor_pair_count": self._neighbor_pair_count(system),
                 "neighbor_list_rebuilds": 0 if self._neighbor_list is None else self._neighbor_list.rebuilds,
             },
         )
+
+    def _tail_tables(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Atom-type counts and type-pair LJ parameters for the tail correction (eps = D, sigma = x / 2^(1/6))."""
+        assert self._topology is not None
+        kinds = sorted(set(self._topology.atom_types))
+        counts = np.array([self._topology.atom_types.count(t) for t in kinds], dtype=float)
+        x = np.array([_params(t).x1 for t in kinds])
+        depth = np.array([_params(t).d1_kcal_per_mol for t in kinds]) * KCAL_PER_MOL_TO_EV
+        return counts, np.sqrt(np.outer(depth, depth)), np.sqrt(np.outer(x, x)) / 2.0 ** (1.0 / 6.0)
 
     def _compute_bonds(self, system: System, state: State, forces: np.ndarray) -> float:
         """Accumulate UFF bond-stretch energy and forces."""

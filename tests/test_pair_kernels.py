@@ -120,3 +120,21 @@ def test_dsf_without_damping_is_shifted_force_coulomb():
     k = COULOMB_EV_ANGSTROM_PER_E2 * -0.8
     assert energy[0] == pytest.approx(k * (1.0 / r - 1.0 / cutoff + (r - cutoff) / cutoff**2), rel=1e-12)
     assert force[0, 0] == pytest.approx(k * (1.0 / r**2 - 1.0 / cutoff**2), rel=1e-12)
+
+
+def test_tail_correction_matches_the_single_type_formulas():
+    from gqteaMD.forces.pair_kernels import lj_tail_correction
+
+    n, eps, sigma, cutoff, volume = 256, 0.0104, 3.40, 10.0, 12000.0
+    energy, pressure = lj_tail_correction(np.array([n]), np.array([[eps]]), np.array([[sigma]]), cutoff, volume)
+    rho, x3 = n / volume, (sigma / cutoff) ** 3
+    assert energy == pytest.approx(8.0 / 3.0 * np.pi * n * rho * eps * sigma**3 * (x3**3 / 3.0 - x3), rel=1e-12)
+    assert pressure == pytest.approx(16.0 / 3.0 * np.pi * rho**2 * eps * sigma**3 * (2.0 / 3.0 * x3**3 - x3), rel=1e-12)
+
+
+def test_tail_correction_of_two_identical_types_is_that_of_one():
+    from gqteaMD.forces.pair_kernels import lj_tail_correction
+
+    one = lj_tail_correction(np.array([100]), np.array([[0.01]]), np.array([[3.4]]), 9.0, 8000.0)
+    two = lj_tail_correction(np.array([60, 40]), np.full((2, 2), 0.01), np.full((2, 2), 3.4), 9.0, 8000.0)
+    assert two == pytest.approx(one, rel=1e-12)
