@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 351 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 353 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -150,6 +150,9 @@ calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat`
   tests, check with `importlib.util.find_spec("xtb")` instead.
 - Anything that computes a temperature or a kinetic-energy target must use
   `system.degrees_of_freedom`, not 3N−3: bond constraints remove one each.
+- Random streams: initial velocities use `np.random.default_rng(seed)`, the Bussi/Langevin
+  thermostats `[seed, 1]` and the barostat `[seed, 2]` (cli.py). Never give two of them the same
+  stream: a Langevin run's first kick would repeat the initial velocities and heat the system.
 - `.gitattributes` forces LF for all text files; keep it that way (the files are
   edited from Windows and run in Linux).
 
