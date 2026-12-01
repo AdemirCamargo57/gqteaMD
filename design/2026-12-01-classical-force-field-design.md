@@ -178,3 +178,13 @@ Rules:
   `combining_rule`, `coulomb`, `dsf_alpha_per_angstrom`, the 1-4 scales and
   `nonbonded_exclusions` as widgets; stub type tables written as comments pointing to the
   manual; `MANUAL_SUMMARY` updated.
+
+## Addendum (2026-12-01, with Stage D2): shifted Lennard-Jones cutoff
+
+The D1 final review showed that the classical provider's plain LJ cutoff makes NVE energy drift
+(each pair crossing the cutoff jumps by u(r_c)). D2 adds `[force_provider] lj_cutoff_mode =
+"plain"` (default, today's behavior) | `"shift"`, the same key and meaning as UFF's: the LJ pair
+energy is shifted by -u(r_c) so it is zero at the cutoff; forces are unchanged. `"shift"` needs
+`cutoff_angstrom` and cannot be combined with `tail_correction` (as in UFF). It does not switch
+the force-field mode. Also in D2, two deferred D1 review items: non-finite parameter values are
+refused, and in force-field mode a bond listed twice is an error (legacy files keep accepting it).
