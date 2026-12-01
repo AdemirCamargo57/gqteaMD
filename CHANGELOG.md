@@ -3,7 +3,9 @@
 All notable changes to gqteaMD. Versions follow [semantic versioning](https://semver.org/) in
 spirit: before 1.0, a minor version may change the input or the results.
 
-## Unreleased
+## 0.12.0 — 2026-12-01
+
+NPT with the C-rescale barostat and a logged molecular pressure, a Langevin thermostat, thermostat state in restart files, and a fixed-charge classical force field (angles, dihedrals, impropers, Coulomb, 1-4 scaling, by atom type).
 
 ### Added
 - Classical force-field tables: bonds and angles by atom type (`bond_types`, `angle_types`),

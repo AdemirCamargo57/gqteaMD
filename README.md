@@ -31,15 +31,15 @@ in WSL).
 
 ### A release
 
-Download `environment.lock.txt` and the wheel `gqteamd-0.11.0-py3-none-any.whl`
+Download `environment.lock.txt` and the wheel `gqteamd-0.12.0-py3-none-any.whl`
 from the [GitHub release](https://github.com/AdemirCamargo57/gqteaMD/releases/latest),
 then:
 
 ```bash
-conda create -n gqteamd-0.11.0 --file environment.lock.txt
-conda activate gqteamd-0.11.0
-pip install --no-deps gqteamd-0.11.0-py3-none-any.whl
-gqteaMD --version     # gqteaMD 0.11.0
+conda create -n gqteamd-0.12.0 --file environment.lock.txt
+conda activate gqteamd-0.12.0
+pip install --no-deps gqteamd-0.12.0-py3-none-any.whl
+gqteaMD --version     # gqteaMD 0.12.0
 ```
 
 What changed in each release: [CHANGELOG.md](CHANGELOG.md).
