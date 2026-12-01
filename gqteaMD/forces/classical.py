@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from itertools import combinations
-from math import sqrt
 
 import numpy as np
 
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceResult
+from gqteaMD.forces.neighbors import VerletList
+from gqteaMD.forces.pair_kernels import lennard_jones_12_6, pair_displacements, reduce_pairs
 
 
 @dataclass(frozen=True)
@@ -40,17 +40,40 @@ class ClassicalForceProvider:
         lennard_jones: dict[str, LennardJonesType] | None = None,
         cutoff_angstrom: float | None = None,
         exclude_bonded: bool = True,
+        use_neighbor_list: bool = True,
+        neighbor_skin_angstrom: float = 2.0,
     ):
-        """Store force-field parameters and precompute bonded exclusions."""
+        """Store force-field parameters, check them, and set up the nonbonded pair tables."""
         self.atom_types = list(atom_types)
         self.bonds = list(bonds or [])
         self.lennard_jones = dict(lennard_jones or {})
         self.cutoff_angstrom = None if cutoff_angstrom is None else float(cutoff_angstrom)
         self.exclude_bonded = bool(exclude_bonded)
+        self.use_neighbor_list = bool(use_neighbor_list)
+        self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
         self._bonded_pairs = {tuple(sorted((bond.atom_i, bond.atom_j))) for bond in self.bonds}
 
         if self.cutoff_angstrom is not None and self.cutoff_angstrom <= 0:
             raise ValueError("Classical cutoff_angstrom must be positive")
+        if self.neighbor_skin_angstrom < 0.0:
+            raise ValueError("Classical neighbor_skin_angstrom must be non-negative")
+        for params in self.lennard_jones.values():
+            if params.epsilon_ev < 0:
+                raise ValueError("Classical Lennard-Jones epsilon values must be non-negative")
+            if params.sigma_angstrom <= 0:
+                raise ValueError("Classical Lennard-Jones sigma values must be positive")
+
+        # per-atom LJ tables; atoms of a type without LJ parameters take no part
+        self._has_lj = np.array([t in self.lennard_jones for t in self.atom_types], dtype=bool)
+        self._epsilon = np.array([self.lennard_jones[t].epsilon_ev if t in self.lennard_jones else 0.0
+                                  for t in self.atom_types])
+        self._sigma = np.array([self.lennard_jones[t].sigma_angstrom if t in self.lennard_jones else 1.0
+                                for t in self.atom_types])
+        self._neighbor_list = (
+            VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
+            if self.use_neighbor_list and self.cutoff_angstrom is not None
+            else None
+        )
 
     def compute(self, system: System, state: State) -> ForceResult:
         """Compute classical bonded and nonbonded forces for a state."""
@@ -101,46 +124,30 @@ class ClassicalForceProvider:
         return float(energy)
 
     def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray) -> float:
-        """Accumulate Lennard-Jones nonbonded energy and forces."""
-        energy = 0.0
-        for atom_i, atom_j in combinations(range(system.natoms), 2):
-            pair = (atom_i, atom_j)
-            if self.exclude_bonded and pair in self._bonded_pairs:
-                continue
-
-            type_i = self.atom_types[atom_i]
-            type_j = self.atom_types[atom_j]
-            if type_i not in self.lennard_jones or type_j not in self.lennard_jones:
-                continue
-
-            displacement = system.cell.minimum_image_displacement(
-                state.positions[atom_i] - state.positions[atom_j]
-            )
-            distance2 = float(np.dot(displacement, displacement))
-            if distance2 == 0.0:
-                raise ValueError("Classical Lennard-Jones pair has zero atom-atom distance")
-            if self.cutoff_angstrom is not None and distance2 > self.cutoff_angstrom**2:
-                continue
-
-            params_i = self.lennard_jones[type_i]
-            params_j = self.lennard_jones[type_j]
-            if params_i.epsilon_ev < 0 or params_j.epsilon_ev < 0:
-                raise ValueError("Classical Lennard-Jones epsilon values must be non-negative")
-            if params_i.sigma_angstrom <= 0 or params_j.sigma_angstrom <= 0:
-                raise ValueError("Classical Lennard-Jones sigma values must be positive")
-            epsilon = sqrt(params_i.epsilon_ev * params_j.epsilon_ev)
-            sigma = 0.5 * (params_i.sigma_angstrom + params_j.sigma_angstrom)
-
-            inv_r2 = 1.0 / distance2
-            sigma2_over_r2 = sigma * sigma * inv_r2
-            sigma6_over_r6 = sigma2_over_r2**3
-            sigma12_over_r12 = sigma6_over_r6**2
-            energy += 4.0 * epsilon * (sigma12_over_r12 - sigma6_over_r6)
-            force = 24.0 * epsilon * (2.0 * sigma12_over_r12 - sigma6_over_r6) * inv_r2 * displacement
-            forces[atom_i] += force
-            forces[atom_j] -= force
-
-        return float(energy)
+        """Accumulate Lennard-Jones nonbonded energy and forces (vectorized over pairs)."""
+        natoms = system.natoms
+        if self._neighbor_list is not None:
+            i, j = self._neighbor_list.pairs(system.cell, state.positions)
+        else:
+            i, j = np.triu_indices(natoms, k=1)
+        keep = self._has_lj[i] & self._has_lj[j]
+        if self.exclude_bonded and self._bonded_pairs:
+            bonded_keys = np.array([a * natoms + b for a, b in self._bonded_pairs], dtype=np.int64)
+            keep &= ~np.isin(i.astype(np.int64) * natoms + j, bonded_keys)
+        i, j = i[keep], j[keep]
+        d = pair_displacements(system.cell, state.positions, i, j)
+        distance2 = np.einsum("pk,pk->p", d, d)
+        if np.any(distance2 == 0.0):
+            raise ValueError("Classical Lennard-Jones pair has zero atom-atom distance")
+        if self.cutoff_angstrom is not None:
+            inside = distance2 <= self.cutoff_angstrom**2
+            i, j, d = i[inside], j[inside], d[inside]
+        epsilon = np.sqrt(self._epsilon[i] * self._epsilon[j])
+        sigma = 0.5 * (self._sigma[i] + self._sigma[j])
+        pair_energy, pair_force = lennard_jones_12_6(d, epsilon, sigma)
+        energy, pair_forces, _virial = reduce_pairs(natoms, i, j, d, pair_energy, pair_force)
+        forces += pair_forces
+        return energy
 
 
 def _validate_atom_index(index: int, natoms: int) -> None:

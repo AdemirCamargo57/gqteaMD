@@ -742,6 +742,8 @@ def _build_classical_force_provider(config: dict, symbols: list[str]) -> Classic
         lennard_jones=lennard_jones,
         cutoff_angstrom=None if cutoff is None else float(cutoff),
         exclude_bonded=exclude_bonded,
+        use_neighbor_list=_config_bool(provider_config.get("use_neighbor_list", True)),
+        neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
     )
 
 

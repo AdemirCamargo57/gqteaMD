@@ -88,3 +88,114 @@ def test_cutoff_beyond_half_the_box_is_refused():
     ClassicalForceProvider(["Ar", "Ar"], [], lj, cutoff_angstrom=10.0).compute(system, state)
     with pytest.raises(ValueError, match="classical cutoff_angstrom of 12 angstrom exceeds half"):
         ClassicalForceProvider(["Ar", "Ar"], [], lj, cutoff_angstrom=12.0).compute(system, state)
+
+
+# --- vectorized Lennard-Jones and the neighbor list (0.12) --------------------------------
+
+from itertools import combinations as _combinations
+from math import sqrt as _sqrt
+
+
+def _reference_classical_lj(provider, system, state):
+    """The pair loop the provider used before 0.12, kept as the reference."""
+    bonded = {tuple(sorted((b.atom_i, b.atom_j))) for b in provider.bonds}
+    energy, forces = 0.0, np.zeros_like(state.positions)
+    for a, b in _combinations(range(system.natoms), 2):
+        if provider.exclude_bonded and (a, b) in bonded:
+            continue
+        type_a, type_b = provider.atom_types[a], provider.atom_types[b]
+        if type_a not in provider.lennard_jones or type_b not in provider.lennard_jones:
+            continue
+        d = system.cell.minimum_image_displacement(state.positions[a] - state.positions[b])
+        r2 = float(np.dot(d, d))
+        if provider.cutoff_angstrom is not None and r2 > provider.cutoff_angstrom**2:
+            continue
+        pa, pb = provider.lennard_jones[type_a], provider.lennard_jones[type_b]
+        eps = _sqrt(pa.epsilon_ev * pb.epsilon_ev)
+        sig = 0.5 * (pa.sigma_angstrom + pb.sigma_angstrom)
+        s6 = (sig * sig / r2) ** 3
+        energy += 4.0 * eps * (s6 * s6 - s6)
+        f = 24.0 * eps * (2.0 * s6 * s6 - s6) / r2 * d
+        forces[a] += f
+        forces[b] -= f
+    return energy, forces
+
+
+def _mixed_box(seed=0):
+    """125 atoms of Ar, Kr and an LJ-less type X on a jittered grid filling an 18 angstrom box,
+    so pairs cross every face, with three bonds."""
+    from gqteaMD.forces.classical import HarmonicBond, LennardJonesType
+
+    rng = np.random.default_rng(seed)
+    grid = np.array([[a, b, c] for a in range(5) for b in range(5) for c in range(5)], dtype=float)
+    positions = (grid + 0.5) * 3.6 + rng.uniform(-0.3, 0.3, grid.shape)
+    types = [("Ar", "Kr", "X")[k % 3] for k in range(len(positions))]
+    system = System(types, np.full(len(positions), 39.948), Cell(18.0, 18.0, 18.0))
+    state = State(positions, np.zeros_like(positions), np.zeros_like(positions))
+    lj = {"Ar": LennardJonesType(0.0104, 3.40), "Kr": LennardJonesType(0.0141, 3.65)}
+    bonds = [HarmonicBond(0, 1, 2.0, 3.6), HarmonicBond(5, 6, 2.0, 3.6), HarmonicBond(30, 31, 2.0, 3.6)]
+    return system, state, types, lj, bonds
+
+
+@pytest.mark.parametrize("exclude_bonded", [True, False])
+@pytest.mark.parametrize("cutoff", [None, 8.5])
+@pytest.mark.parametrize("use_neighbor_list", [True, False])
+def test_vectorized_lennard_jones_equals_the_pair_loop(exclude_bonded, cutoff, use_neighbor_list):
+    from gqteaMD.forces.classical import ClassicalForceProvider
+
+    system, state, types, lj, bonds = _mixed_box()
+    provider = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=cutoff, exclude_bonded=exclude_bonded,
+                                      use_neighbor_list=use_neighbor_list)
+    forces = np.zeros_like(state.positions)
+    energy = provider._compute_lennard_jones(system, state, forces)
+    expected_energy, expected_forces = _reference_classical_lj(provider, system, state)
+    assert energy == pytest.approx(expected_energy, rel=1e-10, abs=1e-10)
+    np.testing.assert_allclose(forces, expected_forces, rtol=1e-10, atol=1e-10)
+
+
+def test_the_neighbor_list_is_kept_between_calls_and_matches_all_pairs_after_motion():
+    from gqteaMD.forces.classical import ClassicalForceProvider
+
+    system, state, types, lj, bonds = _mixed_box()
+    listed = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5)
+    plain = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5, use_neighbor_list=False)
+    rng = np.random.default_rng(1)
+    for _ in range(4):
+        state = state.with_updates(positions=state.positions + rng.normal(0.0, 0.15, state.positions.shape))
+        a, b = listed.compute(system, state), plain.compute(system, state)
+        assert a.energy == pytest.approx(b.energy, rel=1e-10, abs=1e-10)
+        np.testing.assert_allclose(a.forces, b.forces, rtol=1e-10, atol=1e-10)
+    assert listed._neighbor_list.rebuilds < 4
+
+
+def test_classical_lj_parameters_and_skin_are_checked_at_construction():
+    from gqteaMD.forces.classical import ClassicalForceProvider, LennardJonesType
+
+    with pytest.raises(ValueError, match="epsilon values must be non-negative"):
+        ClassicalForceProvider(["Ar"], [], {"Ar": LennardJonesType(-1.0, 3.4)})
+    with pytest.raises(ValueError, match="sigma values must be positive"):
+        ClassicalForceProvider(["Ar"], [], {"Ar": LennardJonesType(0.01, 0.0)})
+    with pytest.raises(ValueError, match="neighbor_skin_angstrom must be non-negative"):
+        ClassicalForceProvider(["Ar"], [], {}, cutoff_angstrom=5.0, neighbor_skin_angstrom=-1.0)
+
+
+def test_coincident_lj_atoms_are_still_an_error():
+    from gqteaMD.forces.classical import ClassicalForceProvider, LennardJonesType
+
+    system = System(["Ar", "Ar"], np.array([39.948, 39.948]), Cell(20.0, 20.0, 20.0))
+    state = State(np.array([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
+    provider = ClassicalForceProvider(["Ar", "Ar"], [], {"Ar": LennardJonesType(0.01, 3.4)}, cutoff_angstrom=8.0)
+    with pytest.raises(ValueError, match="zero atom-atom distance"):
+        provider.compute(system, state)
+
+
+def test_toml_classical_neighbor_list_keys():
+    from gqteaMD.cli import _build_classical_force_provider
+
+    config = {"force_provider": {"type": "classical", "cutoff_angstrom": 8.0, "use_neighbor_list": False,
+                                 "neighbor_skin_angstrom": 1.5,
+                                 "lennard_jones": {"Ar": {"epsilon_ev": 0.0104, "sigma_angstrom": 3.4}}}}
+    provider = _build_classical_force_provider(config, ["Ar", "Ar"])
+    assert provider.use_neighbor_list is False and provider.neighbor_skin_angstrom == 1.5
+    default = _build_classical_force_provider({"force_provider": {"type": "classical", "cutoff_angstrom": 8.0}}, ["Ar"])
+    assert default.use_neighbor_list is True and default.neighbor_skin_angstrom == 2.0
