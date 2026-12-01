@@ -2,7 +2,10 @@
 # thermostat, damped shifted-force Coulomb, H-bond constraints (1 fs steps), flexible H-O-H angle.
 # Parameters: AMBER TIP3P (kcal/mol); AMBER lists K for K (x - x0)^2, gqteaMD uses 1/2 k (x - x0)^2,
 # so k = 2 K. It starts at 1.00 g/cm^3 and settles at about 0.96 g/cm^3 after 20 ps (mean of the
-# second half; it is below real water's 0.997 g/cm^3). Made by tools/make_water_box.py.
+# second half; it is below real water's 0.997 g/cm^3). The DSF Coulomb was checked against an Ewald
+# sum on equilibrated frames: the Coulomb pressures agree within about 50 bar out of about -29,500
+# bar. The literature density of rigid TIP3P with Ewald is about 0.98 g/cm^3.
+# Made by tools/make_water_box.py.
 [input]
 xyz = "water_box_tip3p.xyz"
 

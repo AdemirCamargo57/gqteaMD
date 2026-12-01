@@ -58,6 +58,16 @@ spirit: before 1.0, a minor version may change the input or the results.
   1.3 ms per force call instead of 440 ms, and UFF boxes are about 9 times faster, with the same
   energies and forces (to 1e-10). Invalid classical Lennard-Jones parameters are now refused
   when the input is read.
+- Classical TOML parsing, legacy tables: `exclude_bonded = "false"` (a string) now means false (it
+  was read as true); a missing `epsilon_ev` or `sigma_angstrom` is a clear ValueError; a `bonds`
+  entry with only `atoms` takes its parameters from `bond_types`.
+- Bond detection (`detect_bonds`, shared with UFF) is vectorized: 648 atoms take 0.02 s instead
+  of 1.7 s, and 5184 atoms 0.6 s instead of about 110 s; the bonds are the same. The error for an
+  element without a covalent radius now reads "bond detection has no covalent radius for A-B".
+- Classical `coulomb` or `dsf_alpha_per_angstrom` without `charges` or `type_charges` is now an
+  error. A classical table without force-field keys that uses `bond_types`, `detect_bonds`,
+  `energy_unit` or `combining_rule` prints a note on stderr that it runs in the old mode (1-2
+  exclusions only, no 1-4 scaling); tables with only the old keys print nothing.
 
 ### Fixed
 - The Bussi and Langevin thermostats and the barostat draw their noise from their own random

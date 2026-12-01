@@ -1136,9 +1136,13 @@ E_coul  = q_i q_j / (4 pi eps0 r)      plain, or the damped shifted-force form
 
 Many force fields write `K (x - x0)^2` without the 1/2 (AMBER, OPLS). For
 those, **enter `k = 2 K`**, as the TIP3P example does. With `coulomb = "dsf"`
-the energy and the force go smoothly to zero at the cutoff (damped shifted
-force, damping `dsf_alpha_per_angstrom`), which keeps periodic polar liquids
-energy-conserving.
+the Coulomb energy and force go smoothly to zero at the cutoff (damped shifted
+force, damping `dsf_alpha_per_angstrom`), so no Coulomb jump appears when a
+pair crosses the cutoff. The Lennard-Jones term is a plain cutoff, not
+shifted: its energy jumps by a small amount each time a pair crosses the
+cutoff, so a periodic NVE run still shows a small random drift of the total
+energy from those jumps. Use a thermostat for production runs, as in the
+example below.
 
 **Converting parameters from other force fields:**
 
@@ -1159,7 +1163,7 @@ angles in degrees.
 |---|---|---|
 | `energy_unit` | `"eV"` | Unit of the energies in the table: `"eV"`, `"kcal/mol"` or `"kJ/mol"`. It applies to `k` and `epsilon`; the old keys `k_ev_per_angstrom2` and `epsilon_ev` are always eV, and giving both the old and the new key for one parameter is an error. |
 | `atom_types` | element symbols | A list with one type per atom, or `{ repeat = [...] }`, a pattern repeated over the atoms (its length must divide the atom count). |
-| `detect_bonds` | `false` | Find the bonds from the starting geometry: a pair is bonded when 0.1 < d <= `bond_detection_scale` x (the sum of the two covalent radii), where d is the minimum-image distance in the starting geometry and the radii are the built-in table that UFF uses. Cannot be combined with a `bonds` list. |
+| `detect_bonds` | `false` | Find the bonds from the starting geometry: a pair is bonded when 0.1 < d <= `bond_detection_scale` x (the sum of the two covalent radii), where d is the minimum-image distance in the starting geometry and the radii are the built-in table that UFF uses. That table has only H, C, N, O, F, P, S, Cl, Br and I: any other element stops the run with an error, and ions and other elements need an explicit `bonds` list. An ion within 1.2 x the sum of the radii of an atom would be bonded, so do not use `detect_bonds` for ionic solutions. Cannot be combined with a `bonds` list. |
 | `bond_detection_scale` | `1.2` | The factor for `detect_bonds`. |
 | `bond_types."A-B"` | none | Bond parameters `k` and `r0` for a type pair, in either order (giving both `A-B` and `B-A` is an error). Used for every bond that has no parameters of its own, detected bonds included. A bond whose pair has no entry is an error. |
 | `bonds` | none | List of `{ atoms = [i, j] }`. With `k` and `r0` the entry carries its own parameters; without them they come from `bond_types`. |
@@ -1168,11 +1172,11 @@ angles in degrees.
 | `combining_rule` | `"lorentz-berthelot"` | How unlike types mix: `"lorentz-berthelot"` (arithmetic sigma, geometric epsilon) or `"geometric"` (both geometric). |
 | `charges` | none | One charge per atom, in units of the elementary charge. |
 | `type_charges` | none | One charge per atom type, for example `{ OW = -0.834, HW = 0.417 }`. Give `charges` or `type_charges`, not both. If the total is not zero, gqteaMD prints a note on stderr. |
-| `coulomb` | `"plain"` | `"plain"` (bare `q q / r`, cut at `cutoff_angstrom` if one is set) or `"dsf"` (damped shifted force; needs `cutoff_angstrom`). |
-| `dsf_alpha_per_angstrom` | `0.2` | Damping of the DSF form, in 1/angstrom. |
+| `coulomb` | `"plain"` | `"plain"` (bare `q q / r`, cut at `cutoff_angstrom` if one is set) or `"dsf"` (damped shifted force; needs `cutoff_angstrom`). Giving `coulomb` without `charges` or `type_charges` is an error: "Classical coulomb and dsf_alpha_per_angstrom need charges or type_charges". |
+| `dsf_alpha_per_angstrom` | `0.2` | Damping of the DSF form, in 1/angstrom. Like `coulomb`, it needs `charges` or `type_charges`. |
 | `nonbonded_exclusions` | `"exclude_12_13"` | Pairs left out of the nonbonded terms: `"none"`, `"exclude_12"` (bonded pairs) or `"exclude_12_13"` (also the two ends of every angle). |
-| `lj_14_scale` | `0.5` | Factor on the Lennard-Jones energy of 1-4 pairs. |
-| `electrostatic_14_scale` | `0.5` | Factor on the Coulomb energy of 1-4 pairs. |
+| `lj_14_scale` | `0.5` | Factor on the Lennard-Jones energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.5` too. |
+| `electrostatic_14_scale` | `0.5` | Factor on the Coulomb energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.8333` (1/1.2). |
 
 The cutoff, neighbor-list and tail-correction keys of the simple form work in
 the same way here.
@@ -1197,7 +1201,11 @@ The other keys (`detect_bonds`, `bond_types`, `energy_unit`, `combining_rule`,
 those, `exclude_bonded` (default `true`) excludes the 1-2 pairs only, and there
 is no 1-4 scaling. For a molecular model, give `angle_types` or charges, or set
 `nonbonded_exclusions` explicitly, to get the 1-3 exclusions and the 1-4
-scaling.
+scaling. If a table in this old mode uses `bond_types`, `detect_bonds`,
+`energy_unit` or `combining_rule`, gqteaMD prints a note on stderr ("this
+classical table has no force-field keys ... so it runs in the old mode") so
+the missing 1-3 exclusions and 1-4 scaling do not go unnoticed. Tables with
+only the old keys print nothing.
 
 **Example: flexible TIP3P water box in NPT.**
 `examples/classical_tip3p_water_box_npt.toml` has 216 waters in an 18.6
@@ -1208,9 +1216,12 @@ thermostat at 300 K, the C-rescale barostat at 1 bar, DSF Coulomb, a cutoff of
 half, the logged values (mean +/- standard deviation) were: density
 0.961 +/- 0.009 g/cm^3 (it starts at 1.00), pressure -16 +/- 796 bar and
 temperature 301.8 K. The density is below real water's 0.997 g/cm^3. The
-force field also conserves energy: in the test suite, 8 flexible TIP3P waters
-with no cutoff and plain Coulomb, 0.25 fs steps and 2000 steps in NVE keep the
-total energy within 1.1e-3 eV.
+DSF Coulomb was checked against an Ewald sum on equilibrated frames: the
+Coulomb pressures agree within about 50 bar out of about -29,500 bar. The
+literature density of rigid TIP3P with Ewald is about 0.98 g/cm^3. The force
+field also conserves energy where the cutoff does not interfere: in the test
+suite, 8 flexible TIP3P waters with no cutoff and plain Coulomb, 0.25 fs steps
+and 2000 steps in NVE keep the total energy within 1.1e-3 eV.
 
 ## 11. UFF Force Provider
 
