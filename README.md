@@ -10,7 +10,7 @@ The initial implementation supports:
 - Orthorhombic simulation cells with periodic wrapping.
 - Velocity Verlet NVE propagation.
 - Swappable force providers.
-- A simple classical force provider with harmonic bonds and Lennard-Jones nonbonded interactions.
+- A classical force-field provider: harmonic bonds and angles, Lennard-Jones, fixed-charge Coulomb (plain or damped shifted-force), exclusions and 1-4 scaling, parameters by atom type.
 - A first UFF provider with automatic bond detection, atom typing, harmonic bonds, harmonic angles, and Lennard-Jones interactions.
 - An xTB provider through the xtb executable or the xtb-python ASE calculator.
 - A Gaussian single-point force provider.
@@ -168,15 +168,17 @@ XYZ runs use `--constrain-h-bonds`.
 
 ## Classical Run
 
-The simple classical molecular dynamics provider supports harmonic bonds and
-Lennard-Jones nonbonded interactions:
+The classical provider supports harmonic bonds and angles, Lennard-Jones and
+fixed-charge Coulomb interactions, exclusions and 1-4 scaling, with parameters
+given by atom type (see section 10 of the user manual):
 
 ```bash
 gqteaMD run examples/classical_water.toml
+gqteaMD run examples/classical_tip3p_water_box_npt.toml   # flexible TIP3P, NPT
 ```
 
-It does not include standard force-field topology reading, angles, dihedrals,
-Coulomb electrostatics, constraints, or force-field file support.
+Dihedrals, impropers, rigid water (SETTLE) and reading force-field files are
+not included yet.
 
 ## UFF Run
 

@@ -1013,19 +1013,30 @@ The force constant `k_ev_per_angstrom2` is in eV/angstrom^2.
 
 ## 10. Classical Force Provider
 
-The classical force provider is a simple classical molecular dynamics
-implementation in gqteaMD. This version supports:
+The classical force provider is a fixed-charge molecular-mechanics force field
+in gqteaMD. It supports:
 
-- harmonic bond stretching
-- Lennard-Jones nonbonded interactions
+- harmonic bond stretching and harmonic angle bending
+- Lennard-Jones nonbonded interactions, with Lorentz-Berthelot or geometric mixing
+- fixed-charge Coulomb electrostatics, plain or damped shifted-force (DSF)
+- 1-2 and 1-3 exclusions, and scaled 1-4 interactions
+- parameters given by atom type, with bonds read from the table or detected
+  from the geometry
 - minimum-image distances in the orthorhombic simulation cell
-- optional exclusion of directly bonded atom pairs from Lennard-Jones
 
-It does not include standard force-field topology reading, angle bending,
-dihedral torsions, Coulomb electrostatics, constraints, or full molecular
-mechanics force-field support.
+Dihedral torsions and improper dihedrals are not included yet; they come in
+the next version, and a table that asks for them (`dihedral_types`,
+`improper_types`, `missing_dihedrals`) stops with an error. Standard
+force-field files (AMBER, GROMACS, CHARMM) are not read: you copy the
+parameters into the TOML file, as shown below. Rigid water (SETTLE) is not
+available; for water use `[constraints] h_bonds = true` and a flexible H-O-H
+angle.
 
-Example:
+### Simple form (bonds and Lennard-Jones)
+
+A table that uses none of the force-field keys listed under "Force-field
+tables (by atom type)" below is in legacy mode and works exactly as in earlier
+versions:
 
 ```toml
 [force_provider]
@@ -1064,8 +1075,8 @@ Fields:
   half the shortest periodic cell length (the minimum-image limit); a longer
   cutoff stops the run with an error, because interactions with further
   periodic images would be missed silently.
-- `exclude_bonded`: when `true`, directly bonded atom pairs are skipped in the
-  Lennard-Jones calculation.
+- `exclude_bonded`: when `true` (the default), directly bonded atom pairs are
+  skipped in the Lennard-Jones calculation. Legacy mode only.
 - `use_neighbor_list`: when `true` (the default) and a cutoff is set, gqteaMD keeps a
   Verlet list of the pairs within `cutoff_angstrom + neighbor_skin_angstrom` and rebuilds
   it only when an atom has moved more than half the skin. Without a cutoff every pair is
@@ -1083,6 +1094,115 @@ Run the included classical example with:
 ```bash
 gqteaMD run examples/classical_water.toml
 ```
+
+### Force-field tables (by atom type)
+
+For a real force field, give the parameters once per atom type (or type
+pair) instead of once per atom. Example, flexible TIP3P water with the AMBER
+parameters:
+
+```toml
+[force_provider]
+type = "classical"
+energy_unit = "kcal/mol"
+atom_types = { repeat = ["OW", "HW", "HW"] }   # O, H, H, O, H, H, ...
+detect_bonds = true
+cutoff_angstrom = 8.5
+coulomb = "dsf"
+type_charges = { OW = -0.834, HW = 0.417 }
+
+[force_provider.lennard_jones.OW]
+epsilon = 0.1521
+sigma_angstrom = 3.1507
+
+[force_provider.bond_types."OW-HW"]
+k = 1106.0      # 2 x 553.0
+r0 = 0.9572
+
+[force_provider.angle_types."HW-OW-HW"]
+k = 200.0       # 2 x 100.0
+theta0 = 104.52
+```
+
+**Energy terms.** All harmonic terms use the convention `1/2 k`:
+
+```text
+E_bond  = 1/2 k (r - r0)^2             k in energy/angstrom^2, r0 in angstrom
+E_angle = 1/2 k (theta - theta0)^2     k in energy/rad^2, theta0 in degrees in the file
+E_LJ    = 4 eps [(sigma/r)^12 - (sigma/r)^6]
+E_coul  = q_i q_j / (4 pi eps0 r)      plain, or the damped shifted-force form
+```
+
+Many force fields write `K (x - x0)^2` without the 1/2 (AMBER, OPLS). For
+those, **enter `k = 2 K`**, as the TIP3P example does. With `coulomb = "dsf"`
+the energy and the force go smoothly to zero at the cutoff (damped shifted
+force, damping `dsf_alpha_per_angstrom`), which keeps periodic polar liquids
+energy-conserving.
+
+**Converting parameters from other force fields:**
+
+| Source | Quantity | In gqteaMD |
+|---|---|---|
+| AMBER, OPLS (`K (x - x0)^2`) | bond or angle `K` | `k = 2 K` |
+| AMBER | LJ `Rmin/2` (angstrom) | `sigma_angstrom = 2 (Rmin/2) / 2^(1/6)` |
+| AMBER | LJ `epsilon` (kcal/mol) | `epsilon`, with `energy_unit = "kcal/mol"` |
+| GROMACS | bond `k` (kJ/mol/nm^2, already `1/2 k`) | divide by 100 for kJ/mol/angstrom^2, with `energy_unit = "kJ/mol"` |
+| GROMACS | angle `k` (kJ/mol/rad^2, already `1/2 k`) | as is, with `energy_unit = "kJ/mol"` |
+| GROMACS | `sigma` and `r0` (nm) | multiply by 10 to get angstrom |
+| GROMACS | `epsilon` (kJ/mol) | `epsilon`, with `energy_unit = "kJ/mol"` |
+
+**Keys.** All keys are in `[force_provider]`. Lengths are in angstrom and
+angles in degrees.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `energy_unit` | `"eV"` | Unit of the energies in the table: `"eV"`, `"kcal/mol"` or `"kJ/mol"`. It applies to `k` and `epsilon`; the old keys `k_ev_per_angstrom2` and `epsilon_ev` are always eV, and giving both the old and the new key for one parameter is an error. |
+| `atom_types` | element symbols | A list with one type per atom, or `{ repeat = [...] }`, a pattern repeated over the atoms (its length must divide the atom count). |
+| `detect_bonds` | `false` | Find the bonds from the starting geometry: a pair is bonded when its distance is below `bond_detection_scale` times the sum of the covalent radii. Cannot be combined with a `bonds` list. |
+| `bond_detection_scale` | `1.2` | The factor for `detect_bonds`. |
+| `bond_types."A-B"` | none | Bond parameters `k` and `r0` for a type pair, in either order (giving both `A-B` and `B-A` is an error). Used for every bond that has no parameters of its own, detected bonds included. A bond whose pair has no entry is an error. |
+| `bonds` | none | List of `{ atoms = [i, j] }`. With `k` and `r0` the entry carries its own parameters; without them they come from `bond_types`. |
+| `angle_types."A-B-C"` | none | Angle parameters `k` and `theta0` for a type triple, B the center, in either end order. One angle term is created for every two bonds that share an atom; an angle without an entry is an error. |
+| `lennard_jones.<type>` | none | `epsilon` (in `energy_unit`) or `epsilon_ev` (eV), and `sigma_angstrom`. |
+| `combining_rule` | `"lorentz-berthelot"` | How unlike types mix: `"lorentz-berthelot"` (arithmetic sigma, geometric epsilon) or `"geometric"` (both geometric). |
+| `charges` | none | One charge per atom, in units of the elementary charge. |
+| `type_charges` | none | One charge per atom type, for example `{ OW = -0.834, HW = 0.417 }`. Give `charges` or `type_charges`, not both. If the total is not zero, gqteaMD prints a note on stderr. |
+| `coulomb` | `"plain"` | `"plain"` (bare `q q / r`, cut at `cutoff_angstrom` if one is set) or `"dsf"` (damped shifted force; needs `cutoff_angstrom`). |
+| `dsf_alpha_per_angstrom` | `0.2` | Damping of the DSF form, in 1/angstrom. |
+| `nonbonded_exclusions` | `"exclude_12_13"` | Pairs left out of the nonbonded terms: `"none"`, `"exclude_12"` (bonded pairs) or `"exclude_12_13"` (also the two ends of every angle). |
+| `lj_14_scale` | `0.5` | Factor on the Lennard-Jones energy of 1-4 pairs. |
+| `electrostatic_14_scale` | `0.5` | Factor on the Coulomb energy of 1-4 pairs. |
+
+The cutoff, neighbor-list and tail-correction keys of the simple form work in
+the same way here.
+
+**1-3 exclusions and 1-4 pairs come from the bond graph.** gqteaMD finds them
+from the bonds (explicit, from the table, or detected) whether or not you give
+an `angle_types` table. A force-field run without angle terms therefore still
+excludes the 1-3 pairs and scales the 1-4 pairs.
+
+**Which mode am I in?** If the table uses any of `angle_types`, `charges`,
+`type_charges`, `nonbonded_exclusions`, `lj_14_scale` or
+`electrostatic_14_scale`, it is in force-field mode: exclusions come from
+`nonbonded_exclusions`, and the 1-4 scales default to 0.5. Otherwise it is in
+legacy mode, and the energies, forces and pressure are exactly those of earlier
+versions: `exclude_bonded` chooses whether bonded pairs are skipped, and there
+is no 1-4 scaling. In force-field mode `exclude_bonded` is an error naming
+`nonbonded_exclusions`, because it would say the same thing twice. Error
+messages of the classical provider start with "Classical".
+
+**Example: flexible TIP3P water box in NPT.**
+`examples/classical_tip3p_water_box_npt.toml` has 216 waters in an 18.6
+angstrom box, 1 fs steps with `[constraints] h_bonds = true`, a Bussi
+thermostat at 300 K, the C-rescale barostat at 1 bar, DSF Coulomb, a cutoff of
+8.5 angstrom and the tail correction. The input files come from
+`tools/make_water_box.py`. A 20 ps run took about 20 minutes. Over its second
+half, the logged values (mean +/- standard deviation) were: density
+0.961 +/- 0.009 g/cm^3 (it starts at 1.00), pressure -16 +/- 796 bar and
+temperature 301.8 K. The density is below real water's 0.997 g/cm^3. The
+force field also conserves energy: in the test suite, 8 flexible TIP3P waters
+with no cutoff and plain Coulomb, 0.25 fs steps and 2000 steps in NVE keep the
+total energy within 1.1e-3 eV.
 
 ## 11. UFF Force Provider
 
@@ -1679,6 +1799,16 @@ Gaussian conversion constants:
 1 Hartree/Bohr = 51.422067 eV/angstrom
 ```
 
+Molar energy constants (the classical provider's `energy_unit`, and UFF):
+
+```text
+1 kcal/mol = 0.0433641153087705 eV
+1 kJ/mol   = 1 kcal/mol / 4.184 = 0.0103642723 eV
+```
+
+Both match CODATA 2018 only to about 3e-7 (relative). The kcal/mol value is the one UFF
+has always used, kept so that UFF results do not move.
+
 The reported instantaneous temperature uses `3N - 3` kinetic degrees of freedom,
 where `N` is the number of atoms. The three subtracted degrees of freedom
 account for overall center-of-mass translation, matching the convention used by
@@ -1820,7 +1950,8 @@ Try a smaller timestep and tighter SCF settings.
 
 The first version does not yet include:
 
-- Classical dihedral and Coulomb force-field terms.
+- Classical dihedral and improper-dihedral terms (next version). Rigid water
+  (SETTLE) is also not available; use `[constraints] h_bonds` with a flexible angle.
 - Constraints other than fixed bond lengths (angles, rigid groups); bond
   constraints are available (`[constraints]`).
 - Standard force-field topology readers.

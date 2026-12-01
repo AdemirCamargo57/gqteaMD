@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 353 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 431 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -62,7 +62,12 @@ calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat`
   - `pressure.py` — `PressureCalculator`: molecular pressure from `State.virial`; `density_g_cm3`.
 - `forces/` — `base.py` defines the `ForceProvider` Protocol and
   `ForceResult(energy, forces, metadata, virial)` (virial 3x3 in eV, `sum d (x) f`; classical and UFF compute it, others return None). Implementations: `mock.py`,
-  `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
+  `classical.py` (harmonic bonds and angles, LJ, fixed-charge Coulomb plain/DSF, exclusions and 1-4 scaling,
+  parameters by atom type), `classical_params.py` (the TOML parser of the classical provider),
+  `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
+  `topology.py` (bond detection; angle, torsion and inversion generation) and `nonbonded.py` (pair selection
+  with exclusions and 1-4 scales, Coulomb) are shared by UFF and classical; `geometry.py` holds the vectorized
+  harmonic bonds and angles with the virial.
   `neighbors.py` (vectorized pair search, `VerletList`, valid under box rescaling) and
   `pair_kernels.py` (vectorized LJ, plain and damped-shifted-force Coulomb kernels; `reduce_pairs` returns energy, forces and
   the virial `sum d (x) f`) serve the classical and UFF nonbonded terms.
@@ -110,6 +115,10 @@ calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat`
   the box-strain derivative, except with `tail_correction`: P_tail includes the cutoff impulse
   term, so it is not -dE_tail/dV (correct for a plain cutoff; do not 'fix' it).
 
+- Classical harmonic terms are `1/2 k (x - x0)^2`: AMBER/OPLS `K` must be doubled. A classical TOML
+  without force-field keys stays in legacy mode (`exclude_bonded`, no 1-4 scaling) and must keep its
+  results: `tests/test_force_regression.py` checks them against `tests/data/force_baseline.npz`
+  (made by `tools/make_force_baseline.py`); never regenerate the baseline to make that test pass.
 - Minimum-image convention breaks if a nonbonded cutoff exceeds half the
   shortest periodic box length (L/2); `Cell.check_cutoff` makes the classical and
   UFF providers refuse that. The neighbor-list skin (classical and UFF) does **not** count: the

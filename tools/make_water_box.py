@@ -67,7 +67,7 @@ TIP3P_TOML = """# Flexible TIP3P water, 216 molecules, NPT at 300 K and 1 bar: C
 # thermostat, damped shifted-force Coulomb, H-bond constraints (1 fs steps), flexible H-O-H angle.
 # Parameters: AMBER TIP3P (kcal/mol); AMBER lists K for K (x - x0)^2, gqteaMD uses 1/2 k (x - x0)^2,
 # so k = 2 K. It starts at 1.00 g/cm^3 and settles at about 0.96 g/cm^3 after 20 ps (mean of the
-# second half; TIP3P with a cutoff and DSF is below real water's 0.997). Made by tools/make_water_box.py.
+# second half; it is below real water's 0.997 g/cm^3). Made by tools/make_water_box.py.
 [input]
 xyz = "water_box_tip3p.xyz"
 

@@ -6,6 +6,14 @@ spirit: before 1.0, a minor version may change the input or the results.
 ## Unreleased
 
 ### Added
+- Classical force-field tables: bonds and angles by atom type (`bond_types`, `angle_types`),
+  `energy_unit` (`eV`, `kcal/mol`, `kJ/mol`), fixed charges (`charges`, `type_charges`) with plain or
+  damped shifted-force Coulomb, 1-2/1-3 exclusions and 1-4 scaling (`nonbonded_exclusions`,
+  `lj_14_scale`, `electrostatic_14_scale`), `combining_rule`, `atom_types = { repeat = [...] }` and
+  `detect_bonds` (bonds from the geometry). Harmonic terms are `1/2 k`; a table without these keys
+  behaves as before. Dihedrals and impropers come in the next version.
+- Example: a flexible TIP3P water box in NPT (`examples/classical_tip3p_water_box_npt.toml`;
+  0.961 g/cm^3 over the second half of 20 ps), and an NVE energy-conservation test.
 - NPT: a stochastic cell-rescaling barostat, `[dynamics] barostat = "c-rescale"` with
   `pressure_bar`, `barostat_tau_fs`, `barostat_compressibility_per_bar` and `barostat_interval`
   (classical and UFF with a cutoff, with a thermostat). It scales the box and the molecular
@@ -40,6 +48,8 @@ spirit: before 1.0, a minor version may change the input or the results.
   later step than `RESTART`, the thermostat starts fresh as before, and the run prints a note.
 
 ### Changed
+- UFF and the classical provider share the topology and nonbonded pair code
+  (`forces/topology.py`, `forces/nonbonded.py`); results are unchanged.
 - UFF computes its nonbonded pairs once per force call for both Lennard-Jones and Coulomb, and
   the classical provider reports its neighbor list in the metadata like UFF.
 - Classical and UFF nonbonded forces (Lennard-Jones, Coulomb) are vectorized over pairs, and the
