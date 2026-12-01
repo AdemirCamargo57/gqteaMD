@@ -467,3 +467,68 @@ def test_neighbor_list_skin_may_extend_past_half_the_box():
         assert from_list.energy == pytest.approx(from_all.energy, abs=1.0e-12)
         np.testing.assert_allclose(from_list.forces, from_all.forces, atol=1.0e-12)
     assert listed.compute(system, state).metadata["neighbor_list_rebuilds"] > 1
+
+
+# --- analytic torsion and inversion forces ----------------------------------------------
+
+TWISTED_ETHENE = (
+    ["C", "C", "H", "H", "H", "H"],
+    [[0.0, 0.0, 0.0], [1.34, 0.0, 0.0], [-0.6, 0.9, 0.05], [-0.6, -0.9, 0.1], [1.94, 0.6, 0.6], [1.94, -0.6, -0.6]],
+)
+# methylamine with a pyramidal NH2 (N_3 inversion) and a staggered-off C-N torsion (sp3-sp3)
+METHYLAMINE = (
+    ["C", "N", "H", "H", "H", "H", "H"],
+    [[0.0, 0.0, 0.0], [1.47, 0.02, -0.03], [-0.38, 1.02, 0.12], [-0.37, -0.55, 0.86], [-0.40, -0.47, -0.90],
+     [1.83, 0.30, 0.89], [1.85, 0.65, -0.68]],
+)
+
+
+def _molecule(symbols, positions):
+    from gqteaMD.core.masses import masses_for_symbols
+
+    system = System(symbols, np.array(masses_for_symbols(symbols)), Cell(20.0, 20.0, 20.0))
+    return system, np.array(positions, dtype=float)
+
+
+@pytest.mark.parametrize("term", ["torsion", "inversion"])
+@pytest.mark.parametrize("molecule", [TWISTED_ETHENE, METHYLAMINE], ids=["ethene", "methylamine"])
+def test_analytic_torsion_and_inversion_forces_match_their_energy(term, molecule):
+    """Each term's analytic forces are minus the finite-difference gradient of its own energy."""
+    system, positions = _molecule(*molecule)
+    provider = UFFForceProvider()
+    provider.compute(system, _state(positions))  # builds the topology
+    terms = provider.topology.torsions if term == "torsion" else provider.topology.inversions
+    term_energy = provider._torsion_energy if term == "torsion" else provider._inversion_energy
+    compute = provider._compute_torsions if term == "torsion" else provider._compute_inversions
+    if not any(term_energy(system, positions, t) > 0.0 for t in terms):
+        pytest.skip(f"no active {term} term in this molecule")
+
+    forces = np.zeros_like(positions)
+    compute(system, _state(positions), forces)
+
+    def energy(p):
+        return sum(term_energy(system, p, t) for t in terms)
+
+    for atom in range(len(positions)):
+        for axis in range(3):
+            plus, minus = positions.copy(), positions.copy()
+            plus[atom, axis] += 1.0e-6
+            minus[atom, axis] -= 1.0e-6
+            numerical = -(energy(plus) - energy(minus)) / 2.0e-6
+            assert forces[atom, axis] == pytest.approx(numerical, abs=1.0e-7), (atom, axis)
+    # bonded terms push and pull within the molecule: no net force, no net torque
+    np.testing.assert_allclose(forces.sum(axis=0), 0.0, atol=1e-12)
+    np.testing.assert_allclose(np.cross(positions, forces).sum(axis=0), 0.0, atol=1e-10)
+
+
+@pytest.mark.parametrize("molecule", [TWISTED_ETHENE, METHYLAMINE], ids=["ethene", "methylamine"])
+def test_total_uff_forces_match_the_total_energy(molecule):
+    """All terms together: the forces are minus the finite-difference gradient of the energy."""
+    system, positions = _molecule(*molecule)
+    provider = UFFForceProvider()
+    result = provider.compute(system, _state(positions))
+    assert result.metadata["torsion_count"] > 0
+    for atom in range(len(positions)):
+        for axis in range(3):
+            numerical = _finite_difference_force(system, provider, positions, atom, axis)
+            assert result.forces[atom, axis] == pytest.approx(numerical, abs=1.0e-6), (atom, axis)

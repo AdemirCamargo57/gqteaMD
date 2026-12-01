@@ -151,8 +151,8 @@ def test_bussi_samples_the_constrained_number_of_degrees_of_freedom():
 # --- dynamics ---------------------------------------------------------------------------
 
 def _run(system, positions, timestep_fs, total_fs=500.0):
-    # UFF without torsions and inversions: those terms are finite differences, slow for a test,
-    # and the bonds, angles and nonbonded terms are enough to test the integrator
+    # UFF without torsions and inversions keeps the test quick; the bonds, angles and nonbonded
+    # terms are enough to test the integrator
     provider = UFFForceProvider(torsions=[], inversions=[])
     state = State(positions, initial_velocities(system, positions, 600.0, seed=2026), np.zeros_like(positions))
     result = provider.compute(system, state)

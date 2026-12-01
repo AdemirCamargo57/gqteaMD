@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 195 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 201 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -99,8 +99,10 @@ then outputs/restarts are written.
   never from a stale checkpoint. A `Guess` keyword in the user's route wins.
 - `core/masses.py` covers Z = 1-118 (IUPAC 2016 via ASE, regenerated, not hand-typed),
   hydrogen included (1.008, the conventional value; it was 1.00784 until 2026-11-30).
-- UFF torsion and inversion forces are finite-difference; bonds and angles are
-  analytic.
+- All UFF forces are analytic (torsions and inversions since 2026-11-30, through
+  `_dihedral_gradient` and `_out_of_plane_gradient`); `_torsion_energy`,
+  `_inversion_energy` and `_angle_energy` are the per-term energies the force tests
+  differentiate, not dead code.
 - NVE conserves the logged `total_eV`; NVT (Bussi) deliberately does **not** —
   the thermostat exchanges energy with a heat bath.
 - `[dynamics] temperature_K` does not generate velocities when explicit velocities

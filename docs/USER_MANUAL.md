@@ -1058,8 +1058,8 @@ Current torsion and inversion support is intentionally conservative. Torsions
 are generated from four-atom bonded paths and are active for supported sp3-sp3,
 sp2-sp2, and selected sp2-sp3 central bonds. Inversions are generated for
 three-coordinate centers and are active for supported C, N, and P centers.
-Torsion and inversion forces are evaluated by local central finite
-differences, while angle forces are analytic.
+All UFF forces are analytic, torsions and inversions included; the tests check
+every term against finite differences of its own energy.
 
 Run the included UFF examples with:
 
@@ -1497,7 +1497,7 @@ The UFF tests are organized as a validation ladder:
 - topology detection and explicit topology override tests
 - atom-type and parameter-table validation tests
 - force-gradient checks for bond, angle, Lennard-Jones, and Coulomb terms
-- torsion and inversion finite-force smoke tests
+- force-gradient checks for torsion and inversion terms
 - nonbonded exclusion, 1-4 scaling, shifted-cutoff, and neighbor-list tests
 - example TOML parsing tests for the bundled UFF examples
 

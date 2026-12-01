@@ -18,11 +18,8 @@ from gqteaMD.forces.uff_parameters import (
 )
 
 
-FINITE_DIFFERENCE_ANGSTROM = 1.0e-6
 UFF_BOND_ORDER_SCALE = 0.1332
 COULOMB_EV_ANGSTROM_PER_E2 = 14.3996454784255
-TORSION_FINITE_DIFFERENCE_ANGSTROM = 1.0e-6
-INVERSION_FINITE_DIFFERENCE_ANGSTROM = 1.0e-6
 MINIMUM_SIN_ANGLE = 1.0e-8
 NONBONDED_EXCLUSION_POLICIES = {"none", "exclude_12", "exclude_12_13"}
 LJ_CUTOFF_MODES = {"plain", "shift"}
@@ -263,21 +260,23 @@ class UFFForceProvider:
         return float(0.5 * k * delta * delta)
 
     def _compute_torsions(self, system: System, state: State, forces: np.ndarray) -> float:
-        """Accumulate UFF torsion energy and finite-difference forces."""
+        """Accumulate UFF torsion energy and analytic forces.
+
+        E = V/2 (1 - cos(n phi0) cos(n phi)), so dE/dphi = V/2 n cos(n phi0) sin(n phi), times the
+        analytic gradient of the dihedral angle (_dihedral_gradient).
+        """
         assert self._topology is not None
         energy = 0.0
         for torsion in self._topology.torsions:
             barrier, periodicity, phase = self._torsion_parameters(torsion)
             if barrier <= 0.0:
                 continue
-            energy += self._torsion_energy(system, state.positions, torsion)
-            _add_finite_difference_forces(
-                forces,
-                state.positions,
-                torsion,
-                lambda positions, torsion=torsion: self._torsion_energy(system, positions, torsion),
-                step=TORSION_FINITE_DIFFERENCE_ANGSTROM,
-            )
+            phi, gradient = _dihedral_gradient(system, state.positions, torsion)
+            energy += 0.5 * barrier * (1.0 - cos(periodicity * phase) * cos(periodicity * phi))
+            if gradient is not None:
+                d_energy = 0.5 * barrier * periodicity * cos(periodicity * phase) * sin(periodicity * phi)
+                for atom, grad in zip(torsion, gradient):
+                    forces[atom] -= d_energy * grad
         return float(energy)
 
     def _torsion_energy(
@@ -286,7 +285,7 @@ class UFFForceProvider:
         positions: np.ndarray,
         torsion: tuple[int, int, int, int],
     ) -> float:
-        """Return UFF cosine torsion energy for one torsion."""
+        """Return UFF cosine torsion energy for one torsion (the reference the force test differentiates)."""
         barrier, periodicity, phase = self._torsion_parameters(torsion)
         if barrier <= 0.0:
             return 0.0
@@ -318,21 +317,22 @@ class UFFForceProvider:
         return 0.0, 1, 0.0
 
     def _compute_inversions(self, system: System, state: State, forces: np.ndarray) -> float:
-        """Accumulate out-of-plane inversion energy and finite-difference forces."""
+        """Accumulate out-of-plane inversion energy and analytic forces.
+
+        E = K/2 gamma^2, so dE/dgamma = K gamma, times the analytic gradient of the out-of-plane
+        angle (_out_of_plane_gradient).
+        """
         assert self._topology is not None
         energy = 0.0
         for inversion in self._topology.inversions:
             barrier = self._inversion_barrier(inversion)
             if barrier <= 0.0:
                 continue
-            energy += self._inversion_energy(system, state.positions, inversion)
-            _add_finite_difference_forces(
-                forces,
-                state.positions,
-                inversion,
-                lambda positions, inversion=inversion: self._inversion_energy(system, positions, inversion),
-                step=INVERSION_FINITE_DIFFERENCE_ANGSTROM,
-            )
+            gamma, gradient = _out_of_plane_gradient(system, state.positions, inversion)
+            energy += 0.5 * barrier * gamma * gamma
+            if gradient is not None:
+                for atom, grad in zip(inversion, gradient):
+                    forces[atom] -= barrier * gamma * grad
         return float(energy)
 
     def _inversion_energy(
@@ -341,7 +341,7 @@ class UFFForceProvider:
         positions: np.ndarray,
         inversion: tuple[int, int, int, int],
     ) -> float:
-        """Return harmonic out-of-plane inversion energy for one center."""
+        """Return harmonic out-of-plane inversion energy for one center (the force test's reference)."""
         barrier = self._inversion_barrier(inversion)
         if barrier <= 0.0:
             return 0.0
@@ -894,6 +894,74 @@ def _out_of_plane_angle_rad(
     return asin_safe(sine)
 
 
+def _dihedral_gradient(
+    system: System,
+    positions: np.ndarray,
+    torsion: tuple[int, int, int, int],
+) -> tuple[float, np.ndarray | None]:
+    """The dihedral angle of _dihedral_rad and its gradient with respect to the four atoms.
+
+    Uses the standard closed form (Blondel and Karplus, J. Comput. Chem. 17 (1996) 1132): with
+    F = r_i - r_j, G = r_j - r_k, H = r_l - r_k, A = F x G and B = H x G,
+    dphi/dr_i = -|G|/A^2 A, dphi/dr_l = |G|/B^2 B, and the central atoms take the rest so that
+    the gradient sums to zero (translation) and has no torque (rotation). Returns (phi, None)
+    when three of the atoms are collinear, where the angle is undefined and the energy uses 0.
+    """
+    atom_i, atom_j, atom_k, atom_l = torsion
+    p_j = positions[atom_j]
+    p_i = p_j + system.cell.minimum_image_displacement(positions[atom_i] - p_j)
+    p_k = p_j + system.cell.minimum_image_displacement(positions[atom_k] - p_j)
+    p_l = p_k + system.cell.minimum_image_displacement(positions[atom_l] - p_k)
+    phi = _dihedral_rad(system, positions, torsion)
+    f, g, h = p_i - p_j, p_j - p_k, p_l - p_k
+    a, b = np.cross(f, g), np.cross(h, g)
+    a2, b2 = float(np.dot(a, a)), float(np.dot(b, b))
+    g_norm = float(np.linalg.norm(g))
+    if g_norm == 0.0 or a2 < 1.0e-20 or b2 < 1.0e-20:
+        return phi, None
+    grad_i = -g_norm / a2 * a
+    grad_l = g_norm / b2 * b
+    fg = float(np.dot(f, g)) / (a2 * g_norm)
+    hg = float(np.dot(h, g)) / (b2 * g_norm)
+    grad_j = -grad_i + fg * a - hg * b
+    grad_k = -grad_l - fg * a + hg * b
+    return phi, np.array([grad_i, grad_j, grad_k, grad_l])
+
+
+def _out_of_plane_gradient(
+    system: System,
+    positions: np.ndarray,
+    inversion: tuple[int, int, int, int],
+) -> tuple[float, np.ndarray | None]:
+    """The out-of-plane angle of _out_of_plane_angle_rad and its gradient (center, i, j, k).
+
+    gamma = asin(s) with s = u.(v x w) / (|u| |v x w|), u, v, w the vectors from the center to
+    atoms i, j, k. With a = v x w: ds/du = a/(|u||a|) - s u/|u|^2, ds/da = u/(|u||a|) - s a/|a|^2,
+    ds/dv = w x ds/da, ds/dw = ds/da x v, and the center takes minus their sum. Returns
+    (gamma, None) where the angle is undefined (gamma = 0 then) or at gamma = +-90 degrees.
+    """
+    center, atom_i, atom_j, atom_k = inversion
+    p_center = positions[center]
+    u = system.cell.minimum_image_displacement(positions[atom_i] - p_center)
+    v = system.cell.minimum_image_displacement(positions[atom_j] - p_center)
+    w = system.cell.minimum_image_displacement(positions[atom_k] - p_center)
+    a = np.cross(v, w)
+    a_norm, u_norm = float(np.linalg.norm(a)), float(np.linalg.norm(u))
+    if a_norm == 0.0 or u_norm == 0.0:
+        return 0.0, None
+    s = max(-1.0, min(1.0, float(np.dot(u, a)) / (u_norm * a_norm)))
+    gamma = asin_safe(s)
+    cos_gamma = sqrt(max(1.0 - s * s, 0.0))
+    if cos_gamma < 1.0e-8:
+        return gamma, None
+    ds_du = a / (u_norm * a_norm) - s * u / (u_norm * u_norm)
+    ds_da = u / (u_norm * a_norm) - s * a / (a_norm * a_norm)
+    ds_dv = np.cross(w, ds_da)
+    ds_dw = np.cross(ds_da, v)
+    ds = np.array([-(ds_du + ds_dv + ds_dw), ds_du, ds_dv, ds_dw])
+    return gamma, ds / cos_gamma
+
+
 def asin_safe(value: float) -> float:
     """Return asin(value) using atan2 to keep imports minimal and clipping explicit."""
     return atan2(value, sqrt(max(1.0 - value * value, 0.0)))
@@ -914,21 +982,3 @@ def _sp2_torsion_barrier(params_j: UFFAtomParameters, params_k: UFFAtomParameter
     """Return a UFF-like sp2-sp2 torsion barrier in kcal/mol."""
     barrier = 5.0 * sqrt(max(params_j.vsp2_kcal_per_mol * params_k.vsp2_kcal_per_mol, 0.0)) * (1.0 + 4.18 * log(bond_order))
     return max(barrier, 0.0)
-
-
-def _add_finite_difference_forces(
-    forces: np.ndarray,
-    positions: np.ndarray,
-    atoms: tuple[int, ...],
-    energy_function,
-    step: float = FINITE_DIFFERENCE_ANGSTROM,
-) -> None:
-    """Add central finite-difference forces for a local bonded term."""
-    for atom in sorted(set(atoms)):
-        for axis in range(3):
-            plus = np.array(positions, dtype=float, copy=True)
-            minus = np.array(positions, dtype=float, copy=True)
-            plus[atom, axis] += step
-            minus[atom, axis] -= step
-            derivative = (energy_function(plus) - energy_function(minus)) / (2.0 * step)
-            forces[atom, axis] -= derivative

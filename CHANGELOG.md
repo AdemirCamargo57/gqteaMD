@@ -12,6 +12,11 @@ spirit: before 1.0, a minor version may change the input or the results.
   temperature and total-energy range and drift, plus the mean and spread over the runs.
 - `gqteaMD.config.dump_config`, which writes a configuration back as TOML.
 
+### Changed
+- UFF torsion and inversion forces are analytic instead of finite differences: UFF runs are
+  about 7 times faster (ethanol and ethene, 1000 steps), with the same forces to 1e-11
+  eV/angstrom and the same trajectories.
+
 ## 0.10.0 — 2026-11-30
 
 Bond constraints for 1 fs time steps, and velocity and force trajectories from TOML runs.

@@ -117,14 +117,11 @@ Students install `environment.lock.txt` and then the wheel with `pip install --n
 (USER_MANUAL.md, section 3).
 
 ## Open ideas
-Deferred improvements, none of them a known bug:
-
-- A `--traceback` (or `--debug`) flag: `gqteaMD` catches every exception in `cli.main()` and
-  prints only `gqteaMD: error: <message>`, which hides the stack trace when debugging.
-- Analytic UFF torsion and inversion forces: they are finite differences of the energy today
-  (`_add_finite_difference_forces` in `forces/uff.py`), which costs extra energy evaluations
-  per step; bonds, angles and the nonbonded terms are analytic.
+None open at the moment.
 
 Settled: the half-box cutoff guard is done (the neighbor-list skin does not count, so the
-UFF examples still run), and `UFFForceProvider._angle_energy` is not dead code: the
-finite-difference check of the angle forces in `tests/test_uff.py` uses it.
+UFF examples still run); `gqteaMD run ... --traceback` shows full tracebacks; UFF torsion
+and inversion forces are analytic (about 7 times faster UFF runs than the former finite
+differences, same forces to 1e-11 eV/angstrom); and `UFFForceProvider._angle_energy`,
+`_torsion_energy` and `_inversion_energy` are not dead code: the finite-difference checks of
+the forces in `tests/test_uff.py` use them.

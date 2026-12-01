@@ -880,8 +880,8 @@ consistent with the selected bond graph, or gqteaMD raises an input error.</p>
 are generated from four-atom bonded paths and are active for supported sp3-sp3,
 sp2-sp2, and selected sp2-sp3 central bonds. Inversions are generated for
 three-coordinate centers and are active for supported C, N, and P centers.
-Torsion and inversion forces are evaluated by local central finite
-differences, while angle forces are analytic.</p>
+All UFF forces are analytic, torsions and inversions included; the tests check
+every term against finite differences of its own energy.</p>
 <p>Run the included UFF examples with:</p>
 <pre><code class="language-bash">gqteaMD run examples/uff_water.toml
 gqteaMD run examples/uff_methane.toml
@@ -1214,7 +1214,7 @@ environment) has no Gaussian, so the Gaussian test is skipped there.</p>
 <li>topology detection and explicit topology override tests</li>
 <li>atom-type and parameter-table validation tests</li>
 <li>force-gradient checks for bond, angle, Lennard-Jones, and Coulomb terms</li>
-<li>torsion and inversion finite-force smoke tests</li>
+<li>force-gradient checks for torsion and inversion terms</li>
 <li>nonbonded exclusion, 1-4 scaling, shifted-cutoff, and neighbor-list tests</li>
 <li>example TOML parsing tests for the bundled UFF examples</li>
 </ul>
