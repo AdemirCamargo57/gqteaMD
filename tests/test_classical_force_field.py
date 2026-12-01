@@ -277,3 +277,44 @@ def test_topology_options_are_checked():
                                type_tables=TABLES).compute(system, state)
     with pytest.raises(ValueError, match="Classical bond_types force constants must be non-negative"):
         ClassicalForceProvider(["OW"], [], {}, type_tables=ClassicalTypeTables(bond_types={("OW", "HW"): (-1.0, 1.0)}))
+
+
+# Measured max-min drift of the total energy in the test below: 1.1e-3 eV (2000 steps); the limit is about 5x that.
+DRIFT_LIMIT_EV = 6e-3
+
+
+def test_a_flexible_water_cluster_conserves_energy():
+    """Eight flexible TIP3P waters, no cutoff, plain Coulomb, 0.25 fs: NVE total energy stays flat."""
+    from gqteaMD.core.velocities import initial_velocities
+    from gqteaMD.forces.classical_params import build_classical_provider
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+
+    rng = np.random.default_rng(11)
+    blocks = []
+    for a in range(2):
+        for b in range(2):
+            for c in range(2):
+                q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                blocks.append(10.0 + 3.1 * np.array([a, b, c]) + (WATER - WATER.mean(axis=0)) @ q.T)
+    positions = np.concatenate(blocks)
+    symbols = ["O", "H", "H"] * 8
+    system = System(symbols, np.array([15.999, 1.008, 1.008] * 8), Cell(40.0, 40.0, 40.0))
+    config = {
+        "type": "classical", "energy_unit": "kcal/mol", "atom_types": {"repeat": ["OW", "HW", "HW"]},
+        "detect_bonds": True, "type_charges": {"OW": -0.834, "HW": 0.417},
+        "lennard_jones": {"OW": {"epsilon": 0.1521, "sigma_angstrom": 3.1507}},
+        "bond_types": {"OW-HW": {"k": 1106.0, "r0": 0.9572}},
+        "angle_types": {"HW-OW-HW": {"k": 200.0, "theta0": 104.52}},
+    }
+    provider = build_classical_provider(config, symbols)
+    velocities = initial_velocities(system, positions, 300.0, seed=4)
+    state = State(positions, velocities, np.zeros_like(positions))
+    integrator = VelocityVerletIntegrator(0.25)
+    result = provider.compute(system, state)
+    state = state.with_updates(forces=result.forces, energy=result.energy)
+    totals = []
+    for _step in range(2000):
+        state = integrator.step(system, state, provider)
+        totals.append(state.energy + state.kinetic_energy(system.masses))
+    drift = max(totals) - min(totals)
+    assert drift < DRIFT_LIMIT_EV

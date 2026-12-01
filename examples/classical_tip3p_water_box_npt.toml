@@ -1,0 +1,59 @@
+# Flexible TIP3P water, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi
+# thermostat, damped shifted-force Coulomb, H-bond constraints (1 fs steps), flexible H-O-H angle.
+# Parameters: AMBER TIP3P (kcal/mol); AMBER lists K for K (x - x0)^2, gqteaMD uses 1/2 k (x - x0)^2,
+# so k = 2 K. It starts at 1.00 g/cm^3 and settles at about 0.96 g/cm^3 after 20 ps (mean of the
+# second half; TIP3P with a cutoff and DSF is below real water's 0.997). Made by tools/make_water_box.py.
+[input]
+xyz = "water_box_tip3p.xyz"
+
+[cell]
+a = 18.60
+b = 18.60
+c = 18.60
+
+[dynamics]
+timestep_fs = 1.0
+steps = 20000
+temperature_K = 300.0
+seed = 1
+thermostat = "bussi"
+thermostat_tau_fs = 100.0
+barostat = "c-rescale"
+pressure_bar = 1.0
+barostat_tau_fs = 2000.0
+barostat_compressibility_per_bar = 4.5e-5
+barostat_interval = 10
+
+[constraints]
+h_bonds = true
+
+[force_provider]
+type = "classical"
+energy_unit = "kcal/mol"
+atom_types = { repeat = ["OW", "HW", "HW"] }
+detect_bonds = true
+cutoff_angstrom = 8.5
+coulomb = "dsf"
+dsf_alpha_per_angstrom = 0.2
+tail_correction = true
+type_charges = { OW = -0.834, HW = 0.417 }
+
+[force_provider.lennard_jones.OW]
+epsilon = 0.1521
+sigma_angstrom = 3.1507
+
+[force_provider.bond_types."OW-HW"]
+k = 1106.0  # 2 x 553.0
+r0 = 0.9572
+
+[force_provider.angle_types."HW-OW-HW"]
+k = 200.0  # 2 x 100.0
+theta0 = 104.52
+
+[output]
+trajectory = "tip3p_water_box_npt_traj.xyz"
+log = "tip3p_water_box_npt.log"
+log_interval = 100
+
+[restart]
+interval = 1000

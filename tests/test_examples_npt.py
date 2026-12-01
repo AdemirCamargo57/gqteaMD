@@ -22,6 +22,7 @@ def _set_key(lines, key, value):
     [
         ("classical_argon_npt.toml", "argon_box.xyz", "argon_npt.log", 20),
         ("uff_water_box_npt.toml", "water_box.xyz", "water_box_npt.log", 10),
+        ("classical_tip3p_water_box_npt.toml", "water_box_tip3p.xyz", "tip3p_water_box_npt.log", 10),
     ],
 )
 def test_an_npt_example_runs(tmp_path, toml, xyz, log, steps):
