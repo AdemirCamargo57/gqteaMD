@@ -142,6 +142,7 @@ the box follows `pressure_bar`: NPT.
 ```toml
 [dynamics]
 thermostat = "bussi"
+temperature_K = 300.0
 barostat = "c-rescale"
 pressure_bar = 1.0
 ```

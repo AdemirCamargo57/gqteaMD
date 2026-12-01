@@ -164,7 +164,8 @@ def summary_text(results: list[RunResult], source: str, thermostat: bool) -> str
         f"Ensemble of {len(results)} runs of {source}.",
         (
             "With a thermostat, E_range and E_drift are those of the conserved quantity conserved_eV "
-            "(K + V + the thermostat's energy), which only the integration error should change."
+            "(K + V + the thermostat's energy, + P_0 V + the barostat's heat with a barostat), "
+            "which only the integration error should change."
             if thermostat
             else "E_range and E_drift are those of the total energy, which NVE conserves."
         ),

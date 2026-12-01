@@ -753,6 +753,11 @@ so). With <code>remove_com_motion = false</code> the pressure contains the cente
 motion and the volume is biased by about 1/N.</li>
 <li>The ideal-gas test reproduces the exact NPT volume distribution,
 <code>&lt;V&gt; = (N + 1) kT / P_0</code>.</li>
+<li>Unwrapped coordinates stay continuous when the box changes, but an atom's
+unwrapped position includes its image count times the current box length, so
+for diffusion from NPT runs use the displacements step by step (von Bulow,
+Bullerjahn and Hummer, J. Chem. Phys. 153, 021101, 2020); the effect is tiny
+for the box fluctuations of a liquid.</li>
 </ul>
 <p>Examples (in <code>examples/</code>):</p>
 <ul>
