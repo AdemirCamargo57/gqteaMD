@@ -331,7 +331,7 @@ def test_resuming_an_nvt_restart_with_a_barostat_starts_it_fresh_with_a_note(tmp
     assert "no barostat state" in err and "the barostat starts fresh" in err
 
 
-def _ideal_gas_volumes(n=32, temperature=300.0, mean_volume=2000.0, steps=30000, equilibration=2000):
+def _ideal_gas_volumes(n=4, temperature=300.0, mean_volume=2000.0, steps=30000, equilibration=2000):
     """Non-interacting argon (epsilon = 0) under Langevin + C-rescale: the sampled volumes."""
     from gqteaMD.core.units import BOLTZMANN_EV_PER_K
     from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
@@ -359,15 +359,16 @@ def _ideal_gas_volumes(n=32, temperature=300.0, mean_volume=2000.0, steps=30000,
 
 
 def test_an_ideal_gas_samples_the_exact_npt_volume_distribution():
-    """P(V) ~ V^N exp(-P_0 V / kT): <V> = (N + 1) kT / P_0, Var(V) = (N + 1) (kT / P_0)^2.
+    """P(V) ~ V^N exp(-P_0 V / kT): <V> = (N + 1) kT / P_0.
 
-    The Euler step in eps biases <V> by about +1.5% at dt_p/tau_p = 0.01 for these 32 atoms, and over
-    30000 steps Var(V) scatters by about +-15% between seeds (measured), hence the tolerances. Without
-    the kT/V term <V> would be about 3% low.
+    N = 4 makes the 1/(N + 1) = 20% effect of the barostat's kT/V term large against the scatter of the
+    run (over 6 seeds <V>/exact is 0.94-1.08); without the term <V> would be N/(N + 1) = 80% of the
+    exact value (measured 0.74-0.87), so the 10% tolerance detects it. Var(V) = (N + 1) (kT / P_0)^2 is
+    not asserted: over 6 seeds it scatters from 0.87 to 1.30 of the exact value, and without the kT/V
+    term it is 0.69-1.06, so a tolerance covering the scatter could not tell the two apart.
     """
-    volumes, mean_expected, n = _ideal_gas_volumes()
-    assert np.mean(volumes) == pytest.approx(mean_expected, rel=0.05)
-    assert np.var(volumes) == pytest.approx(mean_expected**2 / (n + 1), rel=0.40)
+    volumes, mean_expected, _n = _ideal_gas_volumes()
+    assert np.mean(volumes) == pytest.approx(mean_expected, rel=0.10)
 
 
 def test_an_npt_lennard_jones_liquid_holds_its_pressure_and_conserves_its_energy(tmp_path):

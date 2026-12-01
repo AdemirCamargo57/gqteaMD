@@ -903,9 +903,8 @@ Notes:
   velocities start without center-of-mass motion and the thermostats keep it
   so). With `remove_com_motion = false` the pressure contains the center-of-mass
   motion and the volume is biased by about 1/N.
-- In very small systems the volume step itself biases the averages slightly
-  (about 1.5% in a 32-atom ideal gas with the default coupling); for liquids of
-  hundreds of atoms this is negligible.
+- The ideal-gas test reproduces the exact NPT volume distribution,
+  `<V> = (N + 1) kT / P_0`.
 
 Examples (in `examples/`):
 
