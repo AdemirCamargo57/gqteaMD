@@ -640,3 +640,30 @@ def test_a_uff_pair_exactly_at_the_cutoff_counts(use_neighbor_list):
     assert provider.compute(system, at).metadata["lennard_jones_energy"] == pytest.approx(expected, rel=1e-12)
     beyond = State(np.array([[1.0, 1.0, 1.0], [7.0001, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
     assert provider.compute(system, beyond).metadata["lennard_jones_energy"] == 0.0
+
+
+def test_uff_builds_its_nonbonded_pairs_once_per_force_call(monkeypatch):
+    """LJ and Coulomb share one pair search and one set of displacements."""
+    import gqteaMD.forces.uff as uff_module
+
+    system, state, charges = _ethanol_box()
+    provider = UFFForceProvider(cutoff_angstrom=6.5, charges=charges)
+    calls = []
+    original = uff_module.pair_displacements
+    monkeypatch.setattr(uff_module, "pair_displacements", lambda *a: calls.append(1) or original(*a))
+    provider.compute(system, state)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("lj_14, expected", [(0.5, "Lennard-Jones"), (0.0, "Coulomb")])
+def test_uff_coincident_one_four_atoms_name_the_term_that_counts_them(lj_14, expected):
+    """A 1-4 pair moved onto one atom: the error names LJ if LJ counts the pair, else Coulomb."""
+    system, state, charges = _ethanol_box()
+    provider = UFFForceProvider(charges=charges, lj_14_scale=lj_14, electrostatic_14_scale=0.5,
+                                use_neighbor_list=False)
+    provider.compute(system, state)  # builds the topology
+    a, b = sorted(provider.topology.one_four_pairs)[0]
+    positions = state.positions.copy()
+    positions[b] = positions[a]
+    with pytest.raises(ValueError, match=f"UFF {expected} pair has zero atom-atom distance"):
+        provider._nonbonded_pairs(system, state.with_updates(positions=positions))

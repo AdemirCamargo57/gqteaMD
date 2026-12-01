@@ -44,6 +44,18 @@ class UFFTopology:
     one_four_pairs: frozenset[tuple[int, int]] = field(default_factory=frozenset)
 
 
+@dataclass(frozen=True)
+class _NonbondedPairs:
+    """Pairs within the cutoff that count for LJ or Coulomb: indices (i < j), minimum-image
+    d = r_i - r_j, and the scale of each pair for each term (0 where that term skips it)."""
+
+    i: np.ndarray
+    j: np.ndarray
+    d: np.ndarray
+    lj_scale: np.ndarray
+    coulomb_scale: np.ndarray
+
+
 class UFFForceProvider:
     """First-milestone UFF provider: bond stretch, angle bend, and Lennard-Jones."""
 
@@ -136,8 +148,9 @@ class UFFForceProvider:
         angle_energy = self._compute_angles(system, state, forces)
         torsion_energy = self._compute_torsions(system, state, forces)
         inversion_energy = self._compute_inversions(system, state, forces)
-        lj_energy = self._compute_lennard_jones(system, state, forces)
-        electrostatic_energy = self._compute_electrostatics(system, state, forces)
+        pairs = self._nonbonded_pairs(system, state)
+        lj_energy = self._compute_lennard_jones(system, state, forces, pairs)
+        electrostatic_energy = self._compute_electrostatics(system, state, forces, pairs)
         energy = bond_energy + angle_energy + torsion_energy + inversion_energy + lj_energy + electrostatic_energy
         return ForceResult(
             energy=energy,
@@ -362,9 +375,14 @@ class UFFForceProvider:
             value = 0.0
         return value * KCAL_PER_MOL_TO_EV
 
-    def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray) -> float:
+    def _compute_lennard_jones(
+        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None
+    ) -> float:
         """Accumulate UFF Lennard-Jones energy and forces (vectorized over pairs)."""
-        i, j, d, scale = self._scaled_pairs(system, state, self.lj_14_scale, "Lennard-Jones")
+        if pairs is None:
+            pairs = self._nonbonded_pairs(system, state)
+        use = pairs.lj_scale != 0.0
+        i, j, d, scale = pairs.i[use], pairs.j[use], pairs.d[use], pairs.lj_scale[use]
         tables = self._nonbonded_tables(system.natoms)
         x = np.sqrt(tables["x1"][i] * tables["x1"][j])
         depth = np.sqrt(tables["d1"][i] * tables["d1"][j]) * KCAL_PER_MOL_TO_EV
@@ -376,43 +394,59 @@ class UFFForceProvider:
         forces += pair_forces
         return float(energy)
 
-    def _compute_electrostatics(self, system: System, state: State, forces: np.ndarray) -> float:
+    def _compute_electrostatics(
+        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None
+    ) -> float:
         """Accumulate Coulomb energy and forces for explicit fixed charges (vectorized over pairs)."""
         assert self._topology is not None
         if not self.electrostatics:
             return 0.0
         if self._topology.charges is None:
             raise ValueError("UFF electrostatics requires per-atom charges")
-        i, j, d, scale = self._scaled_pairs(system, state, self.electrostatic_14_scale, "Coulomb")
+        if pairs is None:
+            pairs = self._nonbonded_pairs(system, state)
+        use = pairs.coulomb_scale != 0.0
+        i, j, d, scale = pairs.i[use], pairs.j[use], pairs.d[use], pairs.coulomb_scale[use]
         charges = np.asarray(self._topology.charges, dtype=float)
         pair_energy, pair_force = coulomb_plain(d, scale * charges[i] * charges[j])
         energy, pair_forces, _virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
         forces += pair_forces
         return float(energy)
 
-    def _scaled_pairs(
-        self, system: System, state: State, one_four_scale: float, label: str
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """The nonbonded pairs that count (scale > 0, within the cutoff): i, j, d and their scales."""
+    def _nonbonded_pairs(self, system: System, state: State) -> _NonbondedPairs:
+        """The pairs that count for LJ or Coulomb within the cutoff, with both scales.
+
+        Built once per force call and shared by both terms. A pair that neither term counts is
+        dropped before the zero-distance check; a coincident pair that LJ counts names LJ in the
+        error, else Coulomb (the order in which the two terms used to be computed).
+        """
         if self._neighbor_list is not None:
             i, j = self._neighbor_list.pairs(system.cell, state.positions)
         else:
             i, j = np.triu_indices(system.natoms, k=1)
         tables = self._nonbonded_tables(system.natoms)
         keys = i.astype(np.int64) * system.natoms + j
-        scale = np.ones(i.size)
-        scale[np.isin(keys, tables["one_four_keys"])] = one_four_scale
-        scale[np.isin(keys, tables["excluded_keys"])] = 0.0
-        keep = scale != 0.0
-        i, j, scale = i[keep], j[keep], scale[keep]
+        excluded = np.isin(keys, tables["excluded_keys"])
+        one_four = np.isin(keys, tables["one_four_keys"])
+
+        def scales(one_four_scale: float) -> np.ndarray:
+            return np.where(excluded, 0.0, np.where(one_four, one_four_scale, 1.0))
+
+        lj_scale = scales(self.lj_14_scale)
+        coulomb_scale = scales(self.electrostatic_14_scale) if self.electrostatics else np.zeros(i.size)
+        keep = (lj_scale != 0.0) | (coulomb_scale != 0.0)
+        i, j, lj_scale, coulomb_scale = i[keep], j[keep], lj_scale[keep], coulomb_scale[keep]
         d = pair_displacements(system.cell, state.positions, i, j)
         distance2 = np.einsum("pk,pk->p", d, d)
-        if np.any(distance2 == 0.0):
-            raise ValueError(f"UFF {label} pair has zero atom-atom distance")
+        coincident = distance2 == 0.0
+        if np.any(coincident & (lj_scale != 0.0)):
+            raise ValueError("UFF Lennard-Jones pair has zero atom-atom distance")
+        if np.any(coincident & (coulomb_scale != 0.0)):
+            raise ValueError("UFF Coulomb pair has zero atom-atom distance")
         if self.cutoff_angstrom is not None:
             inside = distance2 <= self.cutoff_angstrom**2
-            i, j, d, scale = i[inside], j[inside], d[inside], scale[inside]
-        return i, j, d, scale
+            i, j, d, lj_scale, coulomb_scale = i[inside], j[inside], d[inside], lj_scale[inside], coulomb_scale[inside]
+        return _NonbondedPairs(i, j, d, lj_scale, coulomb_scale)
 
     def _nonbonded_tables(self, natoms: int) -> dict[str, np.ndarray]:
         """Per-atom LJ parameters and the excluded / 1-4 pair keys (i * N + j), built once."""
