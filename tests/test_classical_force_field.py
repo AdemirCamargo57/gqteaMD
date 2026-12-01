@@ -583,3 +583,126 @@ def test_shift_options_are_checked():
         ClassicalForceProvider(["Ar"], [], lj, lj_cutoff_mode="shift")
     with pytest.raises(ValueError, match='Classical tail_correction cannot be combined with lj_cutoff_mode = "shift"'):
         ClassicalForceProvider(["Ar"], [], lj, cutoff_angstrom=8.0, tail_correction=True, lj_cutoff_mode="shift")
+
+
+from gqteaMD.forces.classical_types import ClassicalTypeTables as _Tables  # noqa: E402
+
+KCAL = 0.0433641153087705  # only to build expected values; the code takes units from core/units.py
+ETHANE = np.array([
+    [0.0, 0.0, 0.7645], [0.0, 0.0, -0.7645],
+    *[[1.01963 * np.cos(np.radians(a)), 1.01963 * np.sin(np.radians(a)), 1.1498] for a in (0, 120, 240)],
+    *[[1.01963 * np.cos(np.radians(a)), 1.01963 * np.sin(np.radians(a)), -1.1498] for a in (60, 180, 300)],
+])
+ETHANE_TYPES = ["CT", "CT", "HC", "HC", "HC", "HC", "HC", "HC"]
+V3 = 0.300 * KCAL
+
+
+def _ethane(rotation_deg=0.0, shift=(10.0, 10.0, 10.0)):
+    """Staggered ethane (rotation 0); rotating the C1 methyl by 60 degrees eclipses it."""
+    positions = ETHANE.copy()
+    turn = np.radians(rotation_deg)
+    rot = np.array([[np.cos(turn), -np.sin(turn), 0.0], [np.sin(turn), np.cos(turn), 0.0], [0.0, 0.0, 1.0]])
+    positions[[0, 2, 3, 4]] = positions[[0, 2, 3, 4]] @ rot.T
+    system = System(["C", "C"] + ["H"] * 6, np.array([12.011] * 2 + [1.008] * 6), Cell(30.0, 30.0, 30.0))
+    return system, _state(positions + np.array(shift))
+
+
+def _ethane_provider(**options):
+    tables = _Tables(
+        bond_types={("CT", "CT"): (536.0 * KCAL, 1.529), ("CT", "HC"): (680.0 * KCAL, 1.090)},
+        angle_types={("HC", "CT", "HC"): (66.0 * KCAL, np.radians(107.8)),
+                     ("CT", "CT", "HC"): (75.0 * KCAL, np.radians(110.7))},
+        dihedral_types={("HC", "CT", "CT", "HC"): ((V3 / 2, 3, 0.0),)},
+        **options,
+    )
+    return ClassicalForceProvider(ETHANE_TYPES, [], {}, detect_bonds=True, type_tables=tables,
+                                  nonbonded_exclusions="exclude_12_13")
+
+
+def test_ethane_eclipsed_minus_staggered_is_nine_v3():
+    staggered = _ethane_provider().compute(*_ethane(0.0)).metadata["dihedral_energy"]
+    eclipsed = _ethane_provider().compute(*_ethane(60.0)).metadata["dihedral_energy"]
+    assert staggered == pytest.approx(0.0, abs=1e-12)
+    assert eclipsed - staggered == pytest.approx(9 * V3, rel=1e-9)
+    assert _ethane_provider().compute(*_ethane(0.0)).metadata["dihedral_count"] == 9
+
+
+def test_dihedral_forces_match_finite_differences_across_the_box_face():
+    system, state = _ethane(23.0, shift=(29.6, 10.0, 10.0))  # one carbon past x = 30
+    state = state.with_updates(positions=state.positions % 30.0)
+    provider = _ethane_provider()
+    np.testing.assert_allclose(provider.compute(system, state).forces, _numeric_forces(provider, system, state),
+                               rtol=1e-6, atol=1e-7)
+
+
+def test_missing_dihedrals_error_or_zero():
+    tables = dict(bond_types={("CT", "CT"): (1.0, 1.529), ("CT", "HC"): (1.0, 1.09)}, dihedral_types={})
+    provider = ClassicalForceProvider(ETHANE_TYPES, [], {}, detect_bonds=True, type_tables=_Tables(**tables),
+                                      nonbonded_exclusions="exclude_12_13")
+    with pytest.raises(ValueError, match=r"Classical dihedral_types has no entry for HC-CT-CT-HC \(needed by atoms 2-0-1-5\)"):
+        provider.compute(*_ethane())
+    zero = ClassicalForceProvider(ETHANE_TYPES, [], {}, detect_bonds=True,
+                                  type_tables=_Tables(**tables, missing_dihedrals="zero"),
+                                  nonbonded_exclusions="exclude_12_13")
+    assert zero.compute(*_ethane()).metadata["dihedral_count"] == 0
+
+
+def _formaldehyde(order=(0, 1, 2, 3), lift=0.0):
+    """C (center) with O and two H; ``lift`` pushes C out of the plane (angstrom)."""
+    base = {"C": [0.0, 0.0, lift], "O": [1.21, 0.0, 0.0], "H1": [-0.55, 0.94, 0.0], "H2": [-0.55, -0.94, 0.0]}
+    names = ["C", "O", "H1", "H2"]
+    ordered = [names[a] for a in order]
+    types = {"C": "C", "O": "O", "H1": "HA", "H2": "HA"}
+    symbols = {"C": "C", "O": "O", "H1": "H", "H2": "H"}
+    system = System([symbols[n] for n in ordered], np.array([12.0, 16.0, 1.0, 1.0])[list(order)], Cell(30.0, 30.0, 30.0))
+    positions = np.array([base[n] for n in ordered]) + 10.0
+    tables = _Tables(bond_types={("C", "O"): (1.0, 1.21), ("C", "HA"): (1.0, 1.09)},
+                     improper_types={("X", "X", "C", "O"): ((10.5 * KCAL, 2, np.pi),)})
+    provider = ClassicalForceProvider([types[n] for n in ordered], [], {}, detect_bonds=True, type_tables=tables,
+                                      nonbonded_exclusions="exclude_12_13")
+    return provider, system, _state(positions)
+
+
+def test_improper_is_zero_when_planar_and_independent_of_atom_order():
+    provider, system, state = _formaldehyde()
+    planar = provider.compute(system, state).metadata
+    assert planar["improper_count"] == 1 and planar["improper_energy"] == pytest.approx(0.0, abs=1e-12)
+    energies = []
+    for order in [(0, 1, 2, 3), (3, 2, 1, 0), (2, 0, 3, 1)]:
+        provider, system, state = _formaldehyde(order, lift=0.3)
+        energies.append(provider.compute(system, state).metadata["improper_energy"])
+    assert energies[0] > 0.0
+    np.testing.assert_allclose(energies, energies[0], rtol=1e-12)
+
+
+def test_improper_forces_match_finite_differences():
+    provider, system, state = _formaldehyde(lift=0.3)
+    np.testing.assert_allclose(provider.compute(system, state).forces, _numeric_forces(provider, system, state),
+                               rtol=1e-6, atol=1e-7)
+
+
+def test_force_field_virial_with_dihedrals_matches_the_box_strain():
+    from virial_checks import strain_virial_diagonal
+
+    system, state = _ethane(23.0, shift=(29.6, 10.0, 10.0))
+    state = state.with_updates(positions=state.positions % 30.0)
+    provider = _ethane_provider()
+    virial = provider.compute(system, state).virial
+    np.testing.assert_allclose(np.diag(virial), strain_virial_diagonal(provider, system, state), rtol=1e-6, atol=1e-9)
+
+
+def test_torsion_table_values_are_checked():
+    bad_n = _Tables(dihedral_types={("X", "CT", "CT", "X"): ((0.1, 7, 0.0),)})
+    with pytest.raises(ValueError, match="Classical dihedral_types periodicity n must be an integer from 1 to 6"):
+        ClassicalForceProvider(ETHANE_TYPES, [], {}, type_tables=bad_n, nonbonded_exclusions="exclude_12_13")
+    with pytest.raises(ValueError, match='Classical missing_dihedrals must be "error" or "zero"'):
+        ClassicalForceProvider(ETHANE_TYPES, [], {}, type_tables=_Tables(missing_dihedrals="skip"),
+                               nonbonded_exclusions="exclude_12_13")
+
+
+def test_duplicate_explicit_bonds_are_refused_only_in_force_field_mode():
+    system, state = _two_waters()
+    bonds = [HarmonicBond(0, 1, 48.0, 0.9572), HarmonicBond(1, 0, 48.0, 0.9572)]
+    ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}).compute(system, state)  # legacy: allowed
+    with pytest.raises(ValueError, match="Classical bond 0-1 is listed twice"):
+        ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, nonbonded_exclusions="exclude_12_13").compute(system, state)

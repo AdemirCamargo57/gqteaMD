@@ -9,8 +9,8 @@ import numpy as np
 
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceResult
-from gqteaMD.forces.classical_types import ClassicalTypeTables  # noqa: F401 (re-exported)
-from gqteaMD.forces.geometry import harmonic_angles, harmonic_bonds
+from gqteaMD.forces.classical_types import MISSING_DIHEDRAL_POLICIES, ClassicalTypeTables  # noqa: F401 (re-exported)
+from gqteaMD.forces.geometry import harmonic_angles, harmonic_bonds, periodic_torsions
 from gqteaMD.forces.neighbors import VerletList
 from gqteaMD.forces.nonbonded import (
     COULOMB_METHODS,
@@ -23,7 +23,13 @@ from gqteaMD.forces.nonbonded import (
     select_pairs,
 )
 from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, reduce_pairs
-from gqteaMD.forces.topology import detect_bonds, generate_angles, generate_torsions, normalize_pair
+from gqteaMD.forces.topology import (
+    detect_bonds,
+    generate_angles,
+    generate_inversions,
+    generate_torsions,
+    normalize_pair,
+)
 
 COMBINING_RULES = {"lorentz-berthelot", "geometric"}
 LJ_CUTOFF_MODES = {"plain", "shift"}
@@ -62,6 +68,16 @@ class ClassicalTopology:
     angle_theta0: np.ndarray
     excluded_keys: np.ndarray
     one_four_keys: np.ndarray
+    dihedrals: tuple[tuple[int, int, int, int], ...] = ()
+    impropers: tuple[tuple[int, int, int, int], ...] = ()
+    dihedral_rows: np.ndarray = field(default_factory=lambda: np.empty((0, 4), dtype=int))
+    dihedral_k: np.ndarray = field(default_factory=lambda: np.empty(0))
+    dihedral_n: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    dihedral_phase: np.ndarray = field(default_factory=lambda: np.empty(0))
+    improper_rows: np.ndarray = field(default_factory=lambda: np.empty((0, 4), dtype=int))
+    improper_k: np.ndarray = field(default_factory=lambda: np.empty(0))
+    improper_n: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=int))
+    improper_phase: np.ndarray = field(default_factory=lambda: np.empty(0))
 
 
 @dataclass(frozen=True)
@@ -142,6 +158,8 @@ class ClassicalForceProvider:
         self._topology: ClassicalTopology | None = None
         self._bond_index = np.empty((0, 2), dtype=int)
         self._angle_index = np.empty((0, 3), dtype=int)
+        self._dihedral_index = np.empty((0, 4), dtype=int)
+        self._improper_index = np.empty((0, 4), dtype=int)
 
         if self.cutoff_angstrom is not None and self.cutoff_angstrom <= 0:
             raise ValueError("Classical cutoff_angstrom must be positive")
@@ -185,6 +203,10 @@ class ClassicalForceProvider:
                 raise ValueError("Classical angle_types force constants must be non-negative")
             if not 0.0 < theta0 <= math.pi:
                 raise ValueError("Classical angle_types theta0 must be within (0, 180] degrees")
+        if self.type_tables.missing_dihedrals not in MISSING_DIHEDRAL_POLICIES:
+            raise ValueError('Classical missing_dihedrals must be "error" or "zero"')
+        for table_name in ("dihedral_types", "improper_types"):
+            _check_torsion_table(table_name, getattr(self.type_tables, table_name))
         if self.charges is not None and self.charges.shape != (len(self.atom_types),):
             raise ValueError("Classical charges length must match the number of atoms")
         for angle in self.angles:
@@ -241,6 +263,16 @@ class ClassicalForceProvider:
         )
         forces += angle_forces
         virial += angle_virial
+        dihedral_energy, dihedral_forces, dihedral_virial = periodic_torsions(
+            system.cell, state.positions, *self._dihedral_index.T,
+            topology.dihedral_k, topology.dihedral_n, topology.dihedral_phase, label="Classical",
+        )
+        improper_energy, improper_forces, improper_virial = periodic_torsions(
+            system.cell, state.positions, *self._improper_index.T,
+            topology.improper_k, topology.improper_n, topology.improper_phase, label="Classical",
+        )
+        forces += dihedral_forces + improper_forces
+        virial += dihedral_virial + improper_virial
         pairs = self._nonbonded_pairs(system, state, topology)
         lj_energy = self._compute_lennard_jones(system, state, forces, virial, pairs)
         electrostatic_energy = 0.0
@@ -257,7 +289,8 @@ class ClassicalForceProvider:
                 self._tail_counts, self._tail_epsilon, self._tail_sigma, self.cutoff_angstrom, volume
             )
             virial += tail_pressure * volume * np.eye(3)
-        energy = bond_energy + angle_energy + lj_energy + electrostatic_energy + tail_energy
+        energy = (bond_energy + angle_energy + dihedral_energy + improper_energy
+                  + lj_energy + electrostatic_energy + tail_energy)
         return ForceResult(
             energy=energy,
             forces=forces,
@@ -267,6 +300,10 @@ class ClassicalForceProvider:
                 "angle_energy": angle_energy,
                 "bond_count": len(topology.bonds),
                 "angle_count": len(topology.angles),
+                "dihedral_energy": dihedral_energy,
+                "improper_energy": improper_energy,
+                "dihedral_count": len(topology.dihedrals),
+                "improper_count": len(topology.impropers),
                 "lennard_jones_energy": lj_energy,
                 "electrostatic_energy": electrostatic_energy,
                 "tail_energy": tail_energy,
@@ -302,6 +339,8 @@ class ClassicalForceProvider:
             self._topology = self._build_topology(system, state)
             self._bond_index = np.array(self._topology.bonds, dtype=int).reshape(-1, 2)
             self._angle_index = np.array(self._topology.angles, dtype=int).reshape(-1, 3)
+            self._dihedral_index = np.asarray(self._topology.dihedral_rows, dtype=int).reshape(-1, 4)
+            self._improper_index = np.asarray(self._topology.improper_rows, dtype=int).reshape(-1, 4)
         return self._topology
 
     def _build_topology(self, system: System, state: State) -> ClassicalTopology:
@@ -321,7 +360,12 @@ class ClassicalForceProvider:
                 _validate_atom_index(atom, natoms)
         pairs = (detect_bonds(system, state, self.bond_detection_scale, label="Classical")
                  if self.detect_bonds else self.bond_pairs)
-        seen = {normalize_pair(bond.atom_i, bond.atom_j) for bond in self.bonds}
+        seen = set()
+        for bond in self.bonds:
+            key = normalize_pair(bond.atom_i, bond.atom_j)
+            if key in seen and self.nonbonded_exclusions is not None:
+                raise ValueError(f"Classical bond {key[0]}-{key[1]} is listed twice")
+            seen.add(key)
         pair_k, pair_r0 = [], []
         for i, j in pairs:
             _validate_atom_index(i, natoms)
@@ -352,6 +396,29 @@ class ClassicalForceProvider:
                 angle_atoms.append((i, j, k))
                 angle_k.append(entry[0])
                 angle_theta0.append(entry[1])
+        tables = self.type_tables
+        dihedrals, improper_quads = [], []
+        dihedral_terms, improper_terms = [], []
+        if tables.dihedral_types is not None:
+            for i, j, k, l in generate_torsions(natoms, list(bonds), label="Classical"):
+                names = tuple(self.atom_types[a] for a in (i, j, k, l))
+                terms = tables.dihedral(*names)
+                if terms is None:
+                    if tables.missing_dihedrals == "error":
+                        raise ValueError(f"Classical dihedral_types has no entry for {'-'.join(names)} "
+                                         f"(needed by atoms {i}-{j}-{k}-{l})")
+                    continue
+                dihedrals.append((i, j, k, l))
+                dihedral_terms.extend(((i, j, k, l), term) for term in terms if term[0] != 0.0)
+        if tables.improper_types is not None:
+            for center, a, b, c in generate_inversions(natoms, list(bonds), label="Classical"):
+                n1, n2, n3 = sorted((a, b, c), key=lambda atom: (self.atom_types[atom], atom))
+                quad = (n1, n2, center, n3)
+                terms = tables.improper(*(self.atom_types[atom] for atom in quad))
+                if terms is None:
+                    continue
+                improper_quads.append(quad)
+                improper_terms.extend((quad, term) for term in terms if term[0] != 0.0)
         if self.nonbonded_exclusions is None:
             excluded = pair_keys(bonds, natoms) if self.exclude_bonded else np.array([], dtype=np.int64)
             one_four = np.array([], dtype=np.int64)
@@ -368,6 +435,16 @@ class ClassicalForceProvider:
             angle_theta0=np.array(angle_theta0, dtype=float),
             excluded_keys=excluded,
             one_four_keys=one_four,
+            dihedrals=tuple(dihedrals),
+            impropers=tuple(improper_quads),
+            dihedral_rows=np.array([quad for quad, _ in dihedral_terms], dtype=int).reshape(-1, 4),
+            dihedral_k=np.array([term[0] for _, term in dihedral_terms], dtype=float),
+            dihedral_n=np.array([term[1] for _, term in dihedral_terms], dtype=int),
+            dihedral_phase=np.array([term[2] for _, term in dihedral_terms], dtype=float),
+            improper_rows=np.array([quad for quad, _ in improper_terms], dtype=int).reshape(-1, 4),
+            improper_k=np.array([term[0] for _, term in improper_terms], dtype=float),
+            improper_n=np.array([term[1] for _, term in improper_terms], dtype=int),
+            improper_phase=np.array([term[2] for _, term in improper_terms], dtype=float),
         )
 
     def _nonbonded_pairs(self, system: System, state: State, topology: ClassicalTopology) -> NonbondedPairs:
@@ -416,6 +493,18 @@ class ClassicalForceProvider:
         if virial is not None:
             virial += pair_virial
         return energy
+
+
+def _check_torsion_table(table_name: str, table) -> None:
+    """Raise when a dihedral or improper table has a bad key, periodicity, k or phase."""
+    for key, terms in (table or {}).items():
+        if len(key) != 4:
+            raise ValueError(f"Classical {table_name} keys must name four atom types")
+        for k, n, phase in terms:
+            if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or not 1 <= n <= 6:
+                raise ValueError(f"Classical {table_name} periodicity n must be an integer from 1 to 6")
+            if not (math.isfinite(k) and math.isfinite(phase)):
+                raise ValueError(f"Classical {table_name} values must be finite numbers")
 
 
 def _validate_atom_index(index: int, natoms: int) -> None:
