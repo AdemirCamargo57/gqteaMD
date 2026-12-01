@@ -18,6 +18,9 @@ EV_PER_ANGSTROM3_TO_BAR = 1.602176634e6
 # Density: 1 amu/angstrom^3 = 1.66053906660 g/cm^3
 AMU_PER_ANGSTROM3_TO_G_PER_CM3 = 1.66053906660
 
-# Molar energies: 1 kcal/mol = 4.184 kJ/mol; 1 eV = 96.48533212331 kJ/mol (e N_A / 1000, CODATA 2018)
+# Molar energies. KCAL_PER_MOL_TO_EV is the long-standing UFF literal, kept unchanged so UFF
+# results do not move. KJ_PER_MOL_TO_EV = KCAL_PER_MOL_TO_EV / 4.184 (1 kcal/mol = 4.184 kJ/mol
+# exactly). Both agree with CODATA 2018 (1 eV = 96.48533212331 kJ/mol, e N_A / 1000) only to
+# about 3e-7 relative.
 KCAL_PER_MOL_TO_EV = 0.0433641153087705
 KJ_PER_MOL_TO_EV = KCAL_PER_MOL_TO_EV / 4.184
