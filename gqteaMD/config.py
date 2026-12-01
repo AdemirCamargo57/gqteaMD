@@ -11,6 +11,20 @@ from pathlib import Path
 BARE_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
+def config_bool(value: object) -> bool:
+    """Parse booleans from TOML-native bools or simple string values."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "off"}:
+            return False
+    return bool(value)
+
+
+
 def load_config(path: str | Path) -> dict:
     """Load a TOML configuration file into a plain dictionary."""
     with Path(path).open("rb") as handle:

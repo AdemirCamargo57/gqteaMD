@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from gqteaMD.barostats.c_rescale import CRescaleBarostat
+from gqteaMD.config import config_bool as _config_bool
 from gqteaMD.config import load_config
 from gqteaMD.core.cell import Cell
 from gqteaMD.core.constraints import BondConstraint, Rattle, bond_length, detect_h_bond_constraints
@@ -19,7 +20,8 @@ from gqteaMD.core.masses import masses_for_symbols
 from gqteaMD.core.pressure import require_virial
 from gqteaMD.core.state import State, System
 from gqteaMD.core.velocities import initial_velocities
-from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicBond, LennardJonesType
+from gqteaMD.forces.classical import ClassicalForceProvider
+from gqteaMD.forces.classical_params import build_classical_provider
 from gqteaMD.forces.gaussian import GaussianForceProvider
 from gqteaMD.forces.mock import HarmonicForceProvider
 from gqteaMD.forces.uff import UFFForceProvider
@@ -742,19 +744,6 @@ def _parse_uff_interactions(provider_config: dict, key: str, atom_count: int) ->
     return interactions
 
 
-def _config_bool(value: object) -> bool:
-    """Parse booleans from TOML-native bools or simple string values."""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        normalized = value.strip().lower()
-        if normalized in {"true", "1", "yes", "on"}:
-            return True
-        if normalized in {"false", "0", "no", "off"}:
-            return False
-    return bool(value)
-
-
 def _restart_bool(restart_config: dict, key: str, legacy_key: str) -> bool:
     """Read a restart boolean, preferring the current key over its legacy alias."""
     if key in restart_config:
@@ -763,45 +752,8 @@ def _restart_bool(restart_config: dict, key: str, legacy_key: str) -> bool:
 
 
 def _build_classical_force_provider(config: dict, symbols: list[str]) -> ClassicalForceProvider:
-    """Create a classical provider with harmonic bonds and Lennard-Jones terms."""
-    provider_config = config["force_provider"]
-    cutoff = provider_config.get("cutoff_angstrom")
-    exclude_bonded = bool(provider_config.get("exclude_bonded", True))
-    atom_types = list(provider_config.get("atom_types", symbols))
-
-    bonds = []
-    for bond_config in provider_config.get("bonds", []):
-        atoms = bond_config["atoms"]
-        if len(atoms) != 2:
-            raise ValueError("Classical bonds must list exactly two atom indices")
-        bonds.append(
-            HarmonicBond(
-                atom_i=int(atoms[0]),
-                atom_j=int(atoms[1]),
-                k_ev_per_angstrom2=float(bond_config["k_ev_per_angstrom2"]),
-                r0_angstrom=float(bond_config["r0_angstrom"]),
-            )
-        )
-
-    lj_config = provider_config.get("lennard_jones", {})
-    lennard_jones = {
-        atom_type: LennardJonesType(
-            epsilon_ev=float(params["epsilon_ev"]),
-            sigma_angstrom=float(params["sigma_angstrom"]),
-        )
-        for atom_type, params in lj_config.items()
-    }
-
-    return ClassicalForceProvider(
-        atom_types=atom_types,
-        bonds=bonds,
-        lennard_jones=lennard_jones,
-        cutoff_angstrom=None if cutoff is None else float(cutoff),
-        exclude_bonded=exclude_bonded,
-        use_neighbor_list=_config_bool(provider_config.get("use_neighbor_list", True)),
-        tail_correction=_config_bool(provider_config.get("tail_correction", False)),
-        neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
-    )
+    """Create a classical provider from the TOML table (see forces/classical_params.py)."""
+    return build_classical_provider(config["force_provider"], symbols)
 
 
 def _constraints_from_config(
