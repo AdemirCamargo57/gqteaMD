@@ -9,8 +9,8 @@ gqteaMD is a modular molecular-dynamics driver built around velocity-Verlet
 integration and swappable force providers. Force backends: `harmonic` (mock,
 for tests/dry runs), `classical` (harmonic bonds + Lennard-Jones), `uff` (a UFF
 subset), `xtb` (via xtb-python/ASE or the xTB executable), and `gaussian`
-(single-point forces). Temperature control is available via the Bussi (CSVR)
-or Nose-Hoover chain thermostat for NVT; the default is NVE. Scope is ground-state classical and quantum
+(single-point forces). Temperature control is available via the Bussi (CSVR),
+Nose-Hoover chain or Langevin thermostat for NVT; the default is NVE. Scope is ground-state classical and quantum
 MD only: excited-state / surface-hopping dynamics live in the separate
 `gqteashmd` program and must not be added here.
 
@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 224 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 236 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -63,9 +63,11 @@ then outputs/restarts are written.
   `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
 - `integrators/velocity_verlet.py` — the NVE integrator; becomes RATTLE when
   `system.constraints` is non-empty.
-- `thermostats/` — `base.py` (`Thermostat` Protocol: `apply` and
-  `conserved_energy_term`), `bussi.py` (CSVR/NVT), `nose_hoover.py` (Nose-Hoover
-  chain, MTTK 1996 integration with Suzuki-Yoshida weights).
+- `thermostats/` — `base.py` (`Thermostat` Protocol: `apply`,
+  `conserved_energy_term`, `restart_state`, `load_restart_state`), `bussi.py`
+  (CSVR/NVT), `nose_hoover.py` (Nose-Hoover chain, MTTK 1996 integration with
+  Suzuki-Yoshida weights), `langevin.py` (exact Ornstein-Uhlenbeck step after each
+  VV step = OBABO; noise without COM part, RATTLE-projected; `thermostat_tau_fs` = 1/gamma).
 - `io/` — `xyz.py` (XYZ + GEOMETRY frames), `restart.py` (NumPy `.npz` restart).
 - `simulation/engine.py` — `Simulation` loop, logging, restart writing.
 - `simulation/ensemble.py` — `gqteaMD ensemble`: one run folder per seed, each with a
@@ -108,7 +110,7 @@ then outputs/restarts are written.
 - NVE conserves the logged `total_eV`; NVT deliberately does **not** — the
   thermostat exchanges energy with a heat bath. With a thermostat the log gets an
   8th column, `conserved_eV` = total + `thermostat.conserved_energy_term()`, which
-  only the integration error should change (Bussi: heat exchanged; NHC: chain energy).
+  only the integration error should change (Bussi, Langevin: heat exchanged; NHC: chain energy).
   Tools reading the log must go by header name or tolerate the extra column.
 - `[dynamics] temperature_K` does not generate velocities when explicit velocities
   are supplied or when resuming from a restart file. A configured thermostat still

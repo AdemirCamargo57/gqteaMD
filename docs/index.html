@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gqteaMD</title>
-<meta name="description" content="gqteaMD is a free molecular-dynamics program for Linux: velocity-Verlet dynamics with classical force fields, UFF, GFN-xTB or Gaussian forces, NVE, or NVT with the Bussi or Nose-Hoover chain thermostat, from one TOML input file or straight from an XYZ file.">
+<meta name="description" content="gqteaMD is a free molecular-dynamics program for Linux: velocity-Verlet dynamics with classical force fields, UFF, GFN-xTB or Gaussian forces, NVE, or NVT with the Bussi, Nose-Hoover chain or Langevin thermostat, from one TOML input file or straight from an XYZ file.">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
       <div class="hero-text">
         <h1>gqteaMD</h1>
         <p class="lede">Molecular dynamics with force fields, xTB and Gaussian.</p>
-        <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a simple classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE) or hold the temperature with the Bussi or Nose-Hoover chain thermostat (NVT), from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
+        <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a simple classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE) or hold the temperature with the Bussi, Nose-Hoover chain or Langevin thermostat (NVT), from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
 
         <div class="download">
           <a id="download-btn" class="btn-download" href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">
@@ -92,7 +92,7 @@
         <div role="tabpanel" id="panel-dynamics" aria-labelledby="tab-dynamics" class="tab-panel" hidden>
           <p class="panel-lead">Velocity-Verlet integration in an orthorhombic box, in angstrom, femtoseconds, eV and amu.</p>
           <ul class="tool-list">
-            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat or a deterministic Nose-Hoover chain, with a logged conserved energy that checks the run</li>
+            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat, a deterministic Nose-Hoover chain or Langevin dynamics, with a logged conserved energy that checks the run</li>
             <li>Initial velocities from the Maxwell-Boltzmann distribution at a chosen temperature, with the centre-of-mass motion removed and a seed for reproducibility</li>
             <li>Periodic wrapping and minimum-image distances, with unwrapped coordinates kept so molecules never break across the box; a cutoff longer than half the box is refused</li>
             <li>Bond constraints (RATTLE): keep the bonds to hydrogen at their length and run with 1 fs instead of 0.5 fs time steps, half the quantum calculations</li>
@@ -183,7 +183,7 @@ log_interval = 1</code></pre>
         <ul class="feature-list">
           <li><b>Forces match the energy.</b> Each provider's forces are checked against finite differences of its own energy.</li>
           <li><b>Exchange, not loss.</b> Kinetic and potential energy trade places with every vibration; their sum stays flat.</li>
-          <li><b>Under control when you want it.</b> With <code>thermostat = "bussi"</code> or <code>"nose-hoover"</code> the run samples the canonical ensemble instead; the total energy then changes, and the logged <code>conserved_eV</code> (K + V + the thermostat's energy) takes its place as the check.</li>
+          <li><b>Under control when you want it.</b> With <code>thermostat = "bussi"</code>, <code>"nose-hoover"</code> or <code>"langevin"</code> the run samples the canonical ensemble instead; the total energy then changes, and the logged <code>conserved_eV</code> (K + V + the thermostat's energy) takes its place as the check.</li>
         </ul>
         <p><a href="manual.html#md-log">The energy log</a> &middot; <a href="manual.html#thermostat-nvt-temperature-control">The thermostat</a></p>
       </div>
@@ -290,8 +290,8 @@ log_interval = 1</code></pre>
             <li>Ethanol with GFN2-xTB, 500 fs: total energy within 4.1 meV at 1 fs with the X-H bonds constrained, against 3.0 meV at 0.5 fs and 11.4 meV at 1 fs without; bond lengths kept to 1e-8 <span class="badge badge-report">Report</span></li>
             <li>The 1 ps ethanol run on this page: total energy within 3.1 meV over 2000 steps <span class="badge badge-report">Report</span></li>
             <li>Maxwell-Boltzmann velocities hit the target temperature with zero total momentum; the Bussi thermostat drives a cold system to its target <span class="badge badge-test">Test</span></li>
-            <li>The Nose-Hoover chain samples the canonical kinetic energy (mean and fluctuations), and the conserved energy of both thermostats varies only by the integration error <span class="badge badge-test">Test</span></li>
-            <li>UFF ethanol at 300 K for 10 ps: Nose-Hoover chain 297 K with canonical fluctuations, four Bussi runs 291 to 309 K; conserved energy within 7 meV <span class="badge badge-report">Report</span></li>
+            <li>The Nose-Hoover chain and the Langevin thermostat sample the canonical kinetic energy (mean and fluctuations), Langevin gives every atom its equipartition share, and the conserved energy of all three thermostats varies only by the integration error <span class="badge badge-test">Test</span></li>
+            <li>UFF ethanol at 300 K for 10 ps: Nose-Hoover chain 297 K with canonical fluctuations, four Bussi runs 291 to 309 K, Langevin 295 K; conserved energy within 8 meV <span class="badge badge-report">Report</span></li>
           </ul>
           <p class="card-link"><a href="manual.html#thermostat-nvt-temperature-control">Manual</a></p>
         </article>
@@ -309,7 +309,7 @@ log_interval = 1</code></pre>
         <h3 id="limits-title">Known limitations</h3>
         <ul>
           <li>xTB and Gaussian see an isolated molecule or cluster: there is no periodic quantum calculation, so no condensed phase with xTB or Gaussian forces.</li>
-          <li>No barostat (NPT), no constraints other than fixed bond lengths, and no thermostats other than Bussi and Nose-Hoover chains. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
+          <li>No barostat (NPT), no constraints other than fixed bond lengths, and no thermostats other than Bussi, Nose-Hoover chains and Langevin. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
           <li>The xtb 6.7.1 of the environment (required by xtb-python) gives wrong GFN2-xTB and GFN1-xTB forces for an atom pair exactly along a Cartesian axis; it matters at most for the first step of such a starting geometry (fixed in xtb 6.8.0).</li>
           <li>One process at a time: forces are not computed in parallel by gqteaMD itself (Gaussian and xTB use their own threads). Linux only.</li>
         </ul>

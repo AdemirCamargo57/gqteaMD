@@ -6,6 +6,13 @@ spirit: before 1.0, a minor version may change the input or the results.
 ## Unreleased
 
 ### Added
+- A Langevin thermostat: `[dynamics] thermostat = "langevin"` (`--thermostat langevin`), with
+  `thermostat_tau_fs` as the friction time 1/gamma. After every step each velocity is damped and
+  given new noise, the exact Ornstein-Uhlenbeck step (the OBABO scheme of Bussi and Parrinello,
+  2007), so every atom is thermalized on its own. The noise has no center-of-mass part and is
+  projected onto bond constraints, so the temperature is canonical over
+  `System.degrees_of_freedom`. `conserved_eV` = K + V + the heat exchanged; `seed` makes the
+  noise reproducible, and restart files continue it exactly.
 - Restart files store the thermostat's state: the Nose-Hoover chain's positions and momenta, or
   the heat the Bussi thermostat exchanged and its random-number stream. A run resumed from
   `RESTART` with the same thermostat now continues the interrupted run exactly (the same

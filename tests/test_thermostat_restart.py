@@ -10,6 +10,7 @@ from gqteaMD.forces.mock import HarmonicForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 from gqteaMD.io.restart import read_restart, read_thermostat_state, write_restart
 from gqteaMD.thermostats.bussi import BussiThermostat
+from gqteaMD.thermostats.langevin import LangevinThermostat
 from gqteaMD.thermostats.nose_hoover import NoseHooverChainThermostat
 
 
@@ -33,12 +34,14 @@ def _advance(system, state, provider, thermostat, steps):
 def _make(kind: str, seed: int = 11, chain_length: int = 3):
     if kind == "bussi":
         return BussiThermostat(300.0, tau_fs=20.0, timestep_fs=0.5, seed=seed)
+    if kind == "langevin":
+        return LangevinThermostat(300.0, tau_fs=20.0, timestep_fs=0.5, seed=seed)
     return NoseHooverChainThermostat(300.0, tau_fs=20.0, timestep_fs=0.5, chain_length=chain_length)
 
 
 # --- the thermostats themselves ---------------------------------------------------------
 
-@pytest.mark.parametrize("kind", ["bussi", "nose-hoover"])
+@pytest.mark.parametrize("kind", ["bussi", "nose-hoover", "langevin"])
 def test_a_restored_thermostat_continues_exactly(kind, tmp_path):
     system, state, provider = _system_and_state()
     original = _make(kind)
@@ -69,6 +72,11 @@ def test_a_saved_state_of_another_kind_or_chain_length_is_refused():
         _make("bussi").load_restart_state(chain3.restart_state())
     with pytest.raises(ValueError, match="chain"):
         _make("nose-hoover", chain_length=4).load_restart_state(chain3.restart_state())
+    # Bussi and Langevin save the same arrays (heat and RNG): only the kind tells them apart
+    with pytest.raises(ValueError, match="bussi"):
+        _make("langevin").load_restart_state(bussi.restart_state())
+    with pytest.raises(ValueError, match="langevin"):
+        _make("bussi").load_restart_state(_make("langevin").restart_state())
 
 
 def test_restart_files_without_a_thermostat_have_no_thermostat_state(tmp_path):
@@ -124,7 +132,9 @@ def _log_rows(folder):
     return {step: [v for i, v in enumerate(values) if i != cpu] for step, values in rows.items()}
 
 
-@pytest.mark.parametrize("thermostat", ['thermostat = "bussi"', 'thermostat = "nose-hoover"'])
+@pytest.mark.parametrize(
+    "thermostat", ['thermostat = "bussi"', 'thermostat = "nose-hoover"', 'thermostat = "langevin"']
+)
 def test_a_resumed_toml_run_continues_the_uninterrupted_run_bit_for_bit(tmp_path, thermostat):
     from gqteaMD.cli import run_config_command
 

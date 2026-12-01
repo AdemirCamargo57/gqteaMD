@@ -27,7 +27,9 @@ from gqteaMD.io.restart import read_restart, read_thermostat_state
 from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
 from gqteaMD.simulation.ensemble import SUMMARY_NAME, prepare_ensemble, run_ensemble, summary_text
+from gqteaMD.thermostats.base import Thermostat
 from gqteaMD.thermostats.bussi import BussiThermostat
+from gqteaMD.thermostats.langevin import LangevinThermostat
 from gqteaMD.thermostats.nose_hoover import NoseHooverChainThermostat
 
 
@@ -122,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     run_parser.add_argument(
         "--thermostat",
-        choices=("none", "bussi", "nose-hoover"),
+        choices=("none", "bussi", "nose-hoover", "langevin"),
         default="none",
         help="Thermostat for NVT temperature control (XYZ runs). Requires --temperature",
     )
@@ -370,17 +372,18 @@ def _make_thermostat(
     seed: int | None,
     chain_length: int,
     missing_temperature: str,
-) -> BussiThermostat | NoseHooverChainThermostat | None:
-    """Create the named thermostat ("none", "bussi" or "nose-hoover"), or None."""
+) -> Thermostat | None:
+    """Create the named thermostat ("none", "bussi", "nose-hoover" or "langevin"), or None."""
     name = str(name).strip().lower()
     if name in {"", "none"}:
         return None
-    if name not in {"bussi", *NOSE_HOOVER_NAMES}:
-        raise ValueError(f"Unknown thermostat: {name} (use none, bussi or nose-hoover)")
+    if name not in {"bussi", "langevin", *NOSE_HOOVER_NAMES}:
+        raise ValueError(f"Unknown thermostat: {name} (use none, bussi, nose-hoover or langevin)")
     if temperature_K is None:
         raise ValueError(missing_temperature)
-    if name == "bussi":
-        return BussiThermostat(
+    if name in {"bussi", "langevin"}:
+        stochastic = BussiThermostat if name == "bussi" else LangevinThermostat
+        return stochastic(
             target_temperature_K=float(temperature_K), tau_fs=float(tau_fs), timestep_fs=float(timestep_fs), seed=seed
         )
     return NoseHooverChainThermostat(
@@ -391,7 +394,7 @@ def _make_thermostat(
     )
 
 
-def _build_thermostat(dynamics_config: dict) -> BussiThermostat | NoseHooverChainThermostat | None:
+def _build_thermostat(dynamics_config: dict) -> Thermostat | None:
     """Create a thermostat from the TOML [dynamics] section, or None."""
     name = dynamics_config.get("thermostat")
     if name is None:
@@ -409,7 +412,7 @@ def _build_thermostat(dynamics_config: dict) -> BussiThermostat | NoseHooverChai
 
 
 def _restore_thermostat(
-    thermostat: BussiThermostat | NoseHooverChainThermostat, restart_path: Path, step: int
+    thermostat: Thermostat, restart_path: Path, step: int
 ) -> None:
     """Continue the thermostat saved in the restart file, or say why it starts fresh.
 
@@ -439,7 +442,7 @@ def _note(message: str) -> None:
     print(f"Note: {message}", file=sys.stderr)
 
 
-def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | NoseHooverChainThermostat | None:
+def _build_thermostat_from_args(args: argparse.Namespace) -> Thermostat | None:
     """Create a thermostat from direct-XYZ CLI options, or None."""
     name = getattr(args, "thermostat", "none") or "none"
     return _make_thermostat(

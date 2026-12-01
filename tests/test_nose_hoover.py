@@ -199,7 +199,7 @@ def test_nve_logs_keep_their_seven_columns(tmp_path):
 def test_unknown_thermostat_and_missing_temperature_are_clear():
     from gqteaMD.cli import _build_thermostat
 
-    with pytest.raises(ValueError, match="use none, bussi or nose-hoover"):
+    with pytest.raises(ValueError, match="use none, bussi, nose-hoover or langevin"):
         _build_thermostat({"thermostat": "berendsen", "temperature_K": 300.0, "timestep_fs": 0.5})
     with pytest.raises(ValueError, match="nose-hoover thermostat requires"):
         _build_thermostat({"thermostat": "nose-hoover", "timestep_fs": 0.5})

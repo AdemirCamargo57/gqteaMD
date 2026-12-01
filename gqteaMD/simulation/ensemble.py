@@ -9,7 +9,7 @@ each writing its output to ``run.out`` in its folder. At the end ``ensemble_summ
 every run (seed, status, steps, mean temperature, total-energy range and drift) and the mean and
 spread over the finished runs.
 
-The seed draws the initial velocities (and drives the Bussi thermostat), so the input must set
+The seed draws the initial velocities (and drives the Bussi or Langevin thermostat), so the input must set
 ``[dynamics] temperature_K``; without it, or with explicit velocities, every run would be the
 same trajectory.
 """
