@@ -706,3 +706,82 @@ def test_duplicate_explicit_bonds_are_refused_only_in_force_field_mode():
     ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}).compute(system, state)  # legacy: allowed
     with pytest.raises(ValueError, match="Classical bond 0-1 is listed twice"):
         ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, nonbonded_exclusions="exclude_12_13").compute(system, state)
+
+
+# Periodic OPLS-AA ethane, NVE with the native shifted LJ (lj_cutoff_mode = "shift"): measured over 400 steps
+# after 600 Bussi steps, max-min 1.7e-3 eV, slope -1.2e-5 eV/ps; the limits are about 5x those.
+ETHANE_NVE_RANGE_LIMIT_EV = 8e-3
+ETHANE_NVE_SLOPE_LIMIT_EV_PER_PS = 6e-5
+
+
+def test_a_periodic_ethane_box_conserves_energy_with_the_shifted_lj():
+    """27 OPLS-AA ethanes (flexible angles, torsion, 1-4 scaling, DSF), shifted LJ, RATTLE C-H, 0.5 fs, NVE."""
+    from gqteaMD.core.constraints import detect_h_bond_constraints
+    from gqteaMD.core.masses import masses_for_symbols
+    from gqteaMD.core.velocities import initial_velocities
+    from gqteaMD.forces.classical_params import build_classical_provider
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.thermostats.bussi import BussiThermostat
+
+    n_side = 3
+    symbols_one = ["C", "C"] + ["H"] * 6
+    n = n_side**3
+    box = round((n * sum(masses_for_symbols(symbols_one)) / (0.50 * 0.602214076)) ** (1.0 / 3.0), 2)
+    spacing = box / n_side
+    rng = np.random.default_rng(7)
+    blocks = []
+    for a in range(n_side):
+        for b in range(n_side):
+            for c in range(n_side):
+                center = (np.array([a, b, c]) + 0.5) * spacing
+                for _attempt in range(5000):
+                    q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                    molecule = center + ETHANE @ q.T
+                    if not blocks:
+                        break
+                    d = molecule[:, None, :] - np.concatenate(blocks)[None, :, :]
+                    d -= box * np.rint(d / box)
+                    if np.min(np.linalg.norm(d, axis=2)) > 2.0:
+                        break
+                else:
+                    raise RuntimeError("no clash-free orientation found")
+                blocks.append(molecule)
+    positions = np.concatenate(blocks) % box
+    symbols = symbols_one * n
+    cell = Cell(box, box, box)
+    constraints = tuple(detect_h_bond_constraints(symbols, cell, positions))
+    system = System(symbols, np.array(masses_for_symbols(symbols)), cell, constraints)
+    config = {
+        "type": "classical", "energy_unit": "kcal/mol", "atom_types": {"repeat": ETHANE_TYPES},
+        "detect_bonds": True, "combining_rule": "geometric", "cutoff_angstrom": 6.5, "coulomb": "dsf",
+        "dsf_alpha_per_angstrom": 0.2, "lj_cutoff_mode": "shift",
+        "type_charges": {"CT": -0.18, "HC": 0.06}, "lj_14_scale": 0.5, "electrostatic_14_scale": 0.5,
+        "lennard_jones": {"CT": {"epsilon": 0.066, "sigma_angstrom": 3.5},
+                          "HC": {"epsilon": 0.030, "sigma_angstrom": 2.5}},
+        "bond_types": {"CT-CT": {"k": 536.0, "r0": 1.529}, "CT-HC": {"k": 680.0, "r0": 1.090}},
+        "angle_types": {"HC-CT-HC": {"k": 66.0, "theta0": 107.8}, "CT-CT-HC": {"k": 75.0, "theta0": 110.7}},
+        "dihedral_types": {"HC-CT-CT-HC": {"opls": [0.0, 0.0, 0.300, 0.0]}},
+    }
+    provider = build_classical_provider(config, symbols)
+    assert provider.lj_cutoff_mode == "shift" and not provider.tail_correction and box / 2 >= 6.5
+
+    dt = 0.5
+    start_positions, start_velocities = Rattle(constraints).satisfy(
+        cell, system.masses, positions, initial_velocities(system, positions, 184.0, seed=4))
+    state = State(start_positions, start_velocities, np.zeros_like(positions))
+    integrator = VelocityVerletIntegrator(dt)
+    result = provider.compute(system, state)
+    state = state.with_updates(forces=result.forces, energy=result.energy)
+    thermostat = BussiThermostat(184.0, 50.0, dt, seed=2)
+    for _step in range(600):  # pre-relax, so the NVE run does not start from the lattice
+        state = integrator.step(system, state, provider)
+        state = thermostat.apply(system, state)
+    totals = []
+    for _step in range(400):
+        state = integrator.step(system, state, provider)
+        totals.append(state.energy + state.kinetic_energy(system.masses))
+    totals = np.array(totals)
+    times_ps = dt * 1e-3 * np.arange(1, len(totals) + 1)
+    slope = float(np.polyfit(times_ps, totals, 1)[0])
+    assert totals.max() - totals.min() < ETHANE_NVE_RANGE_LIMIT_EV
+    assert abs(slope) < ETHANE_NVE_SLOPE_LIMIT_EV_PER_PS
