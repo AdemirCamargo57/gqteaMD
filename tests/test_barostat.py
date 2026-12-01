@@ -291,6 +291,10 @@ def test_a_resumed_npt_run_continues_bit_for_bit(tmp_path):
     run_config_command(_npt_toml(tmp_path / "split", steps=20, resume=True))
     straight_system, straight = read_restart(tmp_path / "straight" / "RESTART")
     split_system, split = read_restart(tmp_path / "split" / "RESTART")
+    from gqteaMD.io.restart import read_barostat_state
+
+    assert not np.allclose(straight_system.cell.lengths, 11.44)  # the barostat moved the box
+    assert str(read_barostat_state(tmp_path / "split" / "RESTART")["kind"]) == "c-rescale"
     assert straight.step == split.step == 40
     np.testing.assert_array_equal(split_system.cell.lengths, straight_system.cell.lengths)
     np.testing.assert_array_equal(split.positions, straight.positions)
@@ -315,3 +319,13 @@ def test_geometry_resume_takes_the_cell_from_geometry(tmp_path):
     system, state = _read_output_restart({"cell": {"a": 10.0, "b": 10.0, "c": 10.0}}, tmp_path, tmp_path / "RESTART")
     np.testing.assert_allclose(system.cell.lengths, [12.0, 13.0, 14.0])
     assert state.step == 7
+
+
+def test_resuming_an_nvt_restart_with_a_barostat_starts_it_fresh_with_a_note(tmp_path, capsys):
+    from gqteaMD.cli import run_config_command
+
+    run_config_command(_npt_toml(tmp_path, steps=20, barostat=""))  # NVT: no barostat state saved
+    capsys.readouterr()
+    run_config_command(_npt_toml(tmp_path, steps=5, resume=True))
+    err = capsys.readouterr().err
+    assert "no barostat state" in err and "the barostat starts fresh" in err
