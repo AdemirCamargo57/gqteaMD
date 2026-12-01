@@ -740,8 +740,9 @@ def test_toml_uff_coulomb_keys():
 
 
 def _water_box(seed=0):
-    """27 randomly rotated waters on a 3 x 3 x 3 grid (3.1 angstrom) in a 9.3 angstrom box, with
-    TIP3P-like charges and explicit O-H bonds."""
+    """27 randomly rotated waters on a 3 x 3 x 3 grid (3.4 angstrom) in a 10.2 angstrom box, with
+    TIP3P-like charges and explicit O-H bonds. Each rotation is redrawn until no atom is within
+    2.2 angstrom (minimum image) of an atom already placed."""
     from pathlib import Path
 
     from gqteaMD.core.masses import masses_for_symbols
@@ -751,14 +752,29 @@ def _water_box(seed=0):
     assert symbols == ["O", "H", "H"]
     water = water - water[0]
     rng = np.random.default_rng(seed)
+    box = 10.2
+    cell = Cell(box, box, box)
     blocks = []
     for a in range(3):
         for b in range(3):
             for c in range(3):
-                q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
-                blocks.append((np.array([a, b, c]) + 0.5) * 3.1 + water @ q.T)
+                centre = (np.array([a, b, c]) + 0.5) * 3.4
+                for _attempt in range(2000):
+                    q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                    block = centre + water @ q.T
+                    placed = np.concatenate(blocks) if blocks else np.zeros((0, 3))
+                    shortest = min(
+                        (_sqrt(float(np.dot(d, d)))
+                         for p in block for d in (cell.minimum_image_displacement(p - o) for o in placed)),
+                        default=np.inf,
+                    )
+                    if shortest > 2.2:
+                        break
+                else:
+                    raise RuntimeError("no clash-free rotation for the water box")
+                blocks.append(block)
     positions = np.concatenate(blocks)
-    system = System(symbols * 27, np.array(masses_for_symbols(symbols * 27)), Cell(9.3, 9.3, 9.3))
+    system = System(symbols * 27, np.array(masses_for_symbols(symbols * 27)), cell)
     kwargs = {
         "atom_types": ["O_3", "H_", "H_"] * 27,
         "bonds": [pair for m in range(27) for pair in ((3 * m, 3 * m + 1), (3 * m, 3 * m + 2))],
@@ -772,7 +788,8 @@ def _nve_total_energy_range(coulomb):
     from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 
     system, positions, kwargs = _water_box()
-    provider = UFFForceProvider(cutoff_angstrom=4.5, coulomb=coulomb, dsf_alpha_per_angstrom=0.2, **kwargs)
+    provider = UFFForceProvider(cutoff_angstrom=5.0, coulomb=coulomb, dsf_alpha_per_angstrom=0.2,
+                                lj_cutoff_mode="shift", **kwargs)
     state = State(positions, initial_velocities(system, positions, 300.0, seed=4), np.zeros_like(positions))
     result = provider.compute(system, state)
     state = state.with_updates(forces=result.forces, energy=result.energy)
@@ -785,7 +802,8 @@ def _nve_total_energy_range(coulomb):
 
 
 def test_dsf_conserves_energy_far_better_than_a_plain_coulomb_cutoff():
-    """A 27-water box, 4.5 angstrom cutoff, 150 fs NVE: plain Coulomb jumps whenever a pair
+    """A 27-water box, 5.0 angstrom cutoff, 150 fs NVE: plain Coulomb jumps whenever a pair
     crosses the cutoff; DSF goes smoothly to zero there."""
     plain, dsf = _nve_total_energy_range("plain"), _nve_total_energy_range("dsf")
     assert dsf < 0.2 * plain
+    assert dsf < 0.2  # eV; an exploding fixture would fail here
