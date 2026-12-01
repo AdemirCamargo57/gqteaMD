@@ -69,7 +69,6 @@ def test_a_legacy_table_stays_legacy():
     "change, message",
     [
         ({"energy_unit": "hartree"}, 'Classical energy_unit must be "eV", "kcal/mol" or "kJ/mol"'),
-        ({"dihedral_types": {}}, "Classical dihedral_types is not supported yet"),
         ({"exclude_bonded": True}, "Classical exclude_bonded is the old switch"),
         ({"atom_types": {"repeat": ["OW", "HW", "HW", "HW"]}}, "Classical atom_types repeat of 4 types does not divide the 6 atoms"),
         ({"atom_types": {"pattern": ["OW"]}}, r"Classical atom_types must be a list or \{ repeat"),
@@ -219,3 +218,101 @@ def test_lj_cutoff_mode_is_read_in_both_modes():
               "lennard_jones": {"O": {"epsilon_ev": 0.0067, "sigma_angstrom": 3.1507}}}
     provider = build_classical_provider(legacy, SYMBOLS)
     assert provider.lj_cutoff_mode == "shift" and provider.nonbonded_exclusions is None
+
+
+def _ethane_table(**dihedral):
+    return {
+        "type": "classical", "energy_unit": "kcal/mol", "combining_rule": "geometric",
+        "atom_types": {"repeat": ["CT", "CT", "HC", "HC", "HC", "HC", "HC", "HC"]}, "detect_bonds": True,
+        "type_charges": {"CT": -0.18, "HC": 0.06},
+        "lennard_jones": {"CT": {"epsilon": 0.066, "sigma_angstrom": 3.5}, "HC": {"epsilon": 0.030, "sigma_angstrom": 2.5}},
+        "bond_types": {"CT-CT": {"k": 536.0, "r0": 1.529}, "CT-HC": {"k": 680.0, "r0": 1.090}},
+        "angle_types": {"HC-CT-HC": {"k": 66.0, "theta0": 107.8}, "CT-CT-HC": {"k": 75.0, "theta0": 110.7}},
+        "dihedral_types": {"HC-CT-CT-HC": dihedral or {"opls": [0.0, 0.0, 0.3, 0.0]}},
+    }
+
+
+ETHANE_SYMBOLS = ["C", "C"] + ["H"] * 6
+
+
+def test_opls_reads_as_periodic_terms():
+    provider = build_classical_provider(_ethane_table(), ETHANE_SYMBOLS)
+    assert provider.type_tables.dihedral("HC", "CT", "CT", "HC") == ((pytest.approx(0.15 * KCAL_PER_MOL_TO_EV), 3, 0.0),)
+
+
+def test_opls_and_periodic_terms_give_the_same_energy_at_any_angle():
+    """OPLS [V1, V2, V3, V4] against hand-converted periodic terms, at random dihedral angles."""
+    from gqteaMD.forces.classical_types import ClassicalTypeTables
+    from gqteaMD.forces.geometry import periodic_torsions
+
+    v = [1.2, -0.4, 0.7, 0.25]
+    terms = build_classical_provider(_ethane_table(opls=v), ETHANE_SYMBOLS).type_tables.dihedral("HC", "CT", "CT", "HC")
+    rng = np.random.default_rng(3)
+    for phi in rng.uniform(-np.pi, np.pi, 8):
+        expected = 0.5 * KCAL_PER_MOL_TO_EV * (v[0] * (1 + np.cos(phi)) + v[1] * (1 - np.cos(2 * phi))
+                                               + v[2] * (1 + np.cos(3 * phi)) + v[3] * (1 - np.cos(4 * phi)))
+        got = sum(k * (1 + np.cos(n * phi - phase)) for k, n, phase in terms)
+        assert got == pytest.approx(expected, rel=1e-12, abs=1e-15)
+
+
+def test_periodic_terms_and_impropers_are_read():
+    config = _ethane_table(terms=[{"k": 0.15, "n": 3, "phase": 0.0}, {"k": 0.05, "n": 1, "phase": 180.0}])
+    config["improper_types"] = {"X-X-C-O": {"terms": [{"k": 10.5, "n": 2, "phase": 180.0}]}}
+    config["missing_dihedrals"] = "zero"
+    tables = build_classical_provider(config, ETHANE_SYMBOLS).type_tables
+    assert tables.dihedral("HC", "CT", "CT", "HC") == ((pytest.approx(0.15 * KCAL_PER_MOL_TO_EV), 3, 0.0),
+                                                      (pytest.approx(0.05 * KCAL_PER_MOL_TO_EV), 1, pytest.approx(np.pi)))
+    assert tables.improper("CT", "N", "C", "O") == ((pytest.approx(10.5 * KCAL_PER_MOL_TO_EV), 2, pytest.approx(np.pi)),)
+    assert tables.missing_dihedrals == "zero"
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"dihedral_types": {"HC-CT-CT": {"opls": [0, 0, 0.3, 0]}}}, 'Classical dihedral_types key "HC-CT-CT" must name four atom types'),
+        ({"dihedral_types": {"HC-CT-CT-HC": {}}}, 'Classical dihedral_types."HC-CT-CT-HC" needs terms or opls'),
+        ({"dihedral_types": {"HC-CT-CT-HC": {"opls": [0, 0, 0.3, 0], "terms": []}}}, "give terms or opls, not both"),
+        ({"dihedral_types": {"HC-CT-CT-HC": {"opls": [0, 0, 0.3]}}}, "opls must list V1, V2, V3, V4"),
+        ({"dihedral_types": {"HC-CT-CT-HC": {"terms": [{"k": 1.0, "n": 3}]}}}, "terms need k, n and phase"),
+        ({"dihedral_types": {"HC-CT-CT-HC": {"terms": [{"k": 1.0, "n": 2.5, "phase": 0.0}]}}}, "periodicity n must be an integer from 1 to 6"),
+        ({"dihedral_types": {"HC-CT-CT-OH": {"opls": [0, 0, 0.3, 0]}, "OH-CT-CT-HC": {"opls": [0, 0, 0.3, 0]}}}, "Classical dihedral_types has both"),
+        ({"improper_types": {"X-X-C-O": {"opls": [0, 0, 0.3, 0]}}}, 'Classical improper_types."X-X-C-O" takes terms, not opls'),
+        ({"missing_dihedrals": "skip"}, 'Classical missing_dihedrals must be "error" or "zero"'),
+        ({"bond_types": {"CT-CT": {"k": float("nan"), "r0": 1.529}, "CT-HC": {"k": 680.0, "r0": 1.09}}}, "must be a finite number"),
+    ],
+)
+def test_bad_torsion_tables_are_refused(change, message):
+    config = _ethane_table()
+    config.update(change)
+    with pytest.raises(ValueError, match=message):
+        build_classical_provider(config, ETHANE_SYMBOLS)
+
+
+def test_missing_dihedrals_needs_dihedral_types():
+    config = _tip3p()
+    config["missing_dihedrals"] = "zero"
+    with pytest.raises(ValueError, match="Classical missing_dihedrals needs dihedral_types"):
+        build_classical_provider(config, SYMBOLS)
+
+
+def test_integer_valued_float_n_and_case_insensitive_missing_dihedrals():
+    config = _ethane_table(terms=[{"k": 1.0, "n": 3.0, "phase": 0.0}])
+    config["missing_dihedrals"] = "ZERO"
+    tables = build_classical_provider(config, ETHANE_SYMBOLS).type_tables
+    assert tables.dihedral("HC", "CT", "CT", "HC")[0][1] == 3
+    assert tables.missing_dihedrals == "zero"
+
+
+def test_all_zero_opls_still_matches_with_no_terms():
+    config = _ethane_table(opls=[0.0, 0.0, 0.0, 0.0])
+    tables = build_classical_provider(config, ETHANE_SYMBOLS).type_tables
+    assert tables.dihedral("HC", "CT", "CT", "HC") == ()
+
+
+@pytest.mark.parametrize("key, value", [("cutoff_angstrom", float("inf")), ("lj_14_scale", float("nan")),
+                                         ("neighbor_skin_angstrom", float("inf")), ("dsf_alpha_per_angstrom", float("nan"))])
+def test_other_numbers_must_be_finite(key, value):
+    config = _ethane_table()
+    config[key] = value
+    with pytest.raises(ValueError, match="must be a finite number"):
+        build_classical_provider(config, ETHANE_SYMBOLS)

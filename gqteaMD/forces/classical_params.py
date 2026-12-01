@@ -64,14 +64,26 @@ def _atom_types(provider_config: dict, symbols: list[str]) -> list[str]:
     raise ValueError("Classical atom_types must be a list or { repeat = [...] }")
 
 
+def _finite(value: object, what: str) -> float:
+    """Return ``value`` as a float, refusing NaN and infinity (and anything not a number)."""
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raise ValueError(f"Classical {what} must be a finite number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"Classical {what} must be a finite number")
+    return number
+
+
 def _pick(params: dict, new: str, old: str, what: str, scale: float) -> float | None:
     """Read one parameter given as ``new`` (in the file's unit, times ``scale``) or ``old`` (as is)."""
     if new in params and old in params:
         raise ValueError(f"{what}: give {new} or {old}, not both")
+    name = what.removeprefix("Classical ")
     if new in params:
-        return float(params[new]) * scale
+        return _finite(params[new], f"{name} {new}") * scale
     if old in params:
-        return float(params[old])
+        return _finite(params[old], f"{name} {old}")
     return None
 
 
@@ -109,7 +121,7 @@ def _type_names(table_name: str, key: str, count: int) -> tuple[str, ...]:
     """Split ``"A-B"`` / ``"A-B-C"`` into atom type names, checking the count."""
     names = tuple(part.strip() for part in key.split("-"))
     if len(names) != count or not all(names):
-        word = "two" if count == 2 else "three"
+        word = {2: "two", 3: "three", 4: "four"}[count]
         raise ValueError(
             f'Classical {table_name} key "{key}" must name {word} atom types joined by "-"'
         )
@@ -153,8 +165,78 @@ def _angle_types(
         _check_not_both_directions("angle_types", table, names)
         if "k" not in params or "theta0" not in params:
             raise ValueError(f'Classical angle_types."{key}" needs k and theta0')
-        table[names] = (float(params["k"]) * energy_scale, math.radians(float(params["theta0"])))
+        table[names] = (
+            _finite(params["k"], f'angle_types."{key}" k') * energy_scale,
+            math.radians(_finite(params["theta0"], f'angle_types."{key}" theta0')),
+        )
     return table
+
+
+def _torsion_terms(
+    params: dict, table_name: str, key: str, energy_scale: float, allow_opls: bool
+) -> tuple[tuple[float, int, float], ...]:
+    """Read one ``dihedral_types``/``improper_types`` value as ``(k_eV, n, phase_rad)`` terms."""
+    where = f'Classical {table_name}."{key}"'
+    if "terms" in params and "opls" in params:
+        raise ValueError(f'{where}: give terms or opls, not both')
+    if "opls" in params:
+        if not allow_opls:
+            raise ValueError(f"{where} takes terms, not opls")
+        values = params["opls"]
+        if not isinstance(values, (list, tuple)) or len(values) != 4:
+            raise ValueError(f"{where} opls must list V1, V2, V3, V4")
+        terms = []
+        for n, (v, phase) in enumerate(zip(values, (0.0, math.pi, 0.0, math.pi)), start=1):
+            k = _finite(v, f'{table_name}."{key}" opls V{n}') / 2.0 * energy_scale
+            if k != 0.0:
+                terms.append((k, n, phase))
+        return tuple(terms)
+    if "terms" not in params:
+        raise ValueError(f"{where} needs terms or opls" if allow_opls else f"{where} needs terms")
+    if not isinstance(params["terms"], (list, tuple)):
+        raise ValueError(f"{where} terms must be a list of tables")
+    terms = []
+    for term in params["terms"]:
+        term = _table(term, f'{table_name}."{key}" term')
+        if not all(name in term for name in ("k", "n", "phase")):
+            raise ValueError(f"{where} terms need k, n and phase")
+        n = _finite(term["n"], f'{table_name}."{key}" n')
+        if n != int(n) or not 1 <= int(n) <= 6:
+            raise ValueError(f"{where} periodicity n must be an integer from 1 to 6")
+        terms.append((
+            _finite(term["k"], f'{table_name}."{key}" k') * energy_scale,
+            int(n),
+            math.radians(_finite(term["phase"], f'{table_name}."{key}" phase')),
+        ))
+    return tuple(terms)
+
+
+def _torsion_types(
+    provider_config: dict, table_name: str, energy_scale: float, allow_opls: bool
+) -> dict[tuple[str, str, str, str], tuple[tuple[float, int, float], ...]] | None:
+    """Read ``dihedral_types`` / ``improper_types`` (keys of four type names); None if absent."""
+    if table_name not in provider_config:
+        return None
+    table: dict[tuple[str, str, str, str], tuple[tuple[float, int, float], ...]] = {}
+    for key, params in _table(provider_config[table_name], table_name).items():
+        params = _table(params, f'{table_name}."{key}"')
+        names = _type_names(table_name, key, 4)
+        if allow_opls:
+            _check_not_both_directions(table_name, table, names)
+        table[names] = _torsion_terms(params, table_name, key, energy_scale, allow_opls)
+    return table
+
+
+def _missing_dihedrals(provider_config: dict) -> str:
+    """Read ``missing_dihedrals`` ("error" or "zero"), which needs ``dihedral_types``."""
+    if "missing_dihedrals" not in provider_config:
+        return "error"
+    if "dihedral_types" not in provider_config:
+        raise ValueError("Classical missing_dihedrals needs dihedral_types")
+    value = str(provider_config["missing_dihedrals"]).strip().lower()
+    if value not in ("error", "zero"):
+        raise ValueError('Classical missing_dihedrals must be "error" or "zero"')
+    return value
 
 
 def _lj_types(provider_config: dict, energy_scale: float) -> dict[str, LennardJonesType]:
@@ -167,7 +249,8 @@ def _lj_types(provider_config: dict, energy_scale: float) -> dict[str, LennardJo
             raise ValueError(f"Classical lennard_jones.{name} needs epsilon or epsilon_ev")
         if "sigma_angstrom" not in params:
             raise ValueError(f"Classical lennard_jones.{name} needs sigma_angstrom")
-        types[name] = LennardJonesType(epsilon_ev=epsilon, sigma_angstrom=float(params["sigma_angstrom"]))
+        sigma = _finite(params["sigma_angstrom"], f"lennard_jones.{name} sigma_angstrom")
+        types[name] = LennardJonesType(epsilon_ev=epsilon, sigma_angstrom=sigma)
     return types
 
 
@@ -178,7 +261,7 @@ def _charges(provider_config: dict, atom_types: list[str]) -> list[float] | None
     if has_charges and has_type_charges:
         raise ValueError("Classical charges and type_charges cannot both be given")
     if has_charges:
-        charges = [float(q) for q in provider_config["charges"]]
+        charges = [_finite(q, "charges") for q in provider_config["charges"]]
         if len(charges) != len(atom_types):
             raise ValueError("Classical charges length must match the number of atoms")
     elif has_type_charges:
@@ -186,7 +269,7 @@ def _charges(provider_config: dict, atom_types: list[str]) -> list[float] | None
         for atom_type in dict.fromkeys(atom_types):
             if atom_type not in table:
                 raise ValueError(f"Classical type_charges has no charge for atom type {atom_type}")
-        charges = [float(table[atom_type]) for atom_type in atom_types]
+        charges = [_finite(table[atom_type], f'type_charges."{atom_type}"') for atom_type in atom_types]
     else:
         return None
     total = sum(charges)
@@ -197,11 +280,6 @@ def _charges(provider_config: dict, atom_types: list[str]) -> list[float] | None
 
 def build_classical_provider(provider_config: dict, symbols: list[str]) -> ClassicalForceProvider:
     """Build the classical provider from a ``[force_provider]`` table and the atom symbols."""
-    for key in ("dihedral_types", "improper_types", "missing_dihedrals"):
-        if key in provider_config:
-            raise ValueError(
-                f"Classical {key} is not supported yet: dihedrals and impropers come in a later version"
-            )
     energy_scale = _energy_unit(provider_config)
     force_field = any(key in provider_config for key in FORCE_FIELD_KEYS)
     if force_field and "exclude_bonded" in provider_config:
@@ -225,13 +303,20 @@ def build_classical_provider(provider_config: dict, symbols: list[str]) -> Class
     bonds, bond_pairs = _bonds(provider_config, energy_scale)
     bond_types = _bond_types(provider_config, energy_scale)
     angle_types = _angle_types(provider_config, energy_scale)
+    dihedral_types = _torsion_types(provider_config, "dihedral_types", energy_scale, allow_opls=True)
+    improper_types = _torsion_types(provider_config, "improper_types", energy_scale, allow_opls=False)
+    missing_dihedrals = _missing_dihedrals(provider_config)
     cutoff = provider_config.get("cutoff_angstrom")
+    if cutoff is not None:
+        cutoff = _finite(cutoff, "cutoff_angstrom")
 
     kwargs: dict = {}
     if force_field:
         kwargs["nonbonded_exclusions"] = str(provider_config.get("nonbonded_exclusions", "exclude_12_13"))
-        kwargs["lj_14_scale"] = float(provider_config.get("lj_14_scale", 0.5))
-        kwargs["electrostatic_14_scale"] = float(provider_config.get("electrostatic_14_scale", 0.5))
+        kwargs["lj_14_scale"] = _finite(provider_config.get("lj_14_scale", 0.5), "lj_14_scale")
+        kwargs["electrostatic_14_scale"] = _finite(
+            provider_config.get("electrostatic_14_scale", 0.5), "electrostatic_14_scale"
+        )
     else:
         kwargs["nonbonded_exclusions"] = None
         kwargs["exclude_bonded"] = config_bool(provider_config.get("exclude_bonded", True))
@@ -240,18 +325,24 @@ def build_classical_provider(provider_config: dict, symbols: list[str]) -> Class
         atom_types=atom_types,
         bonds=bonds,
         lennard_jones=_lj_types(provider_config, energy_scale),
-        cutoff_angstrom=None if cutoff is None else float(cutoff),
+        cutoff_angstrom=cutoff,
         use_neighbor_list=config_bool(provider_config.get("use_neighbor_list", True)),
-        neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
+        neighbor_skin_angstrom=_finite(provider_config.get("neighbor_skin_angstrom", 2.0), "neighbor_skin_angstrom"),
         tail_correction=config_bool(provider_config.get("tail_correction", False)),
         lj_cutoff_mode=str(provider_config.get("lj_cutoff_mode", "plain")).strip().lower(),
         charges=_charges(provider_config, atom_types),
         coulomb=str(provider_config.get("coulomb", "plain")),
-        dsf_alpha_per_angstrom=float(provider_config.get("dsf_alpha_per_angstrom", 0.2)),
+        dsf_alpha_per_angstrom=_finite(provider_config.get("dsf_alpha_per_angstrom", 0.2), "dsf_alpha_per_angstrom"),
         combining_rule=str(provider_config.get("combining_rule", "lorentz-berthelot")),
         bond_pairs=bond_pairs or None,
         detect_bonds=config_bool(provider_config.get("detect_bonds", False)),
-        bond_detection_scale=float(provider_config.get("bond_detection_scale", 1.2)),
-        type_tables=ClassicalTypeTables(bond_types=bond_types, angle_types=angle_types),
+        bond_detection_scale=_finite(provider_config.get("bond_detection_scale", 1.2), "bond_detection_scale"),
+        type_tables=ClassicalTypeTables(
+            bond_types=bond_types,
+            angle_types=angle_types,
+            dihedral_types=dihedral_types,
+            improper_types=improper_types,
+            missing_dihedrals=missing_dihedrals,
+        ),
         **kwargs,
     )
