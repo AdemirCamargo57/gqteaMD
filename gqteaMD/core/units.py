@@ -11,3 +11,9 @@ BOLTZMANN_EV_PER_K = 8.617333262145e-5
 
 # Coulomb constant e^2 / (4 pi eps0) in eV angstrom per elementary charge squared
 COULOMB_EV_ANGSTROM_PER_E2 = 14.3996454784255
+
+# Pressure: 1 eV/angstrom^3 = 160.2176634 GPa = 1.602176634e6 bar
+EV_PER_ANGSTROM3_TO_BAR = 1.602176634e6
+
+# Density: 1 amu/angstrom^3 = 1.66053906660 g/cm^3
+AMU_PER_ANGSTROM3_TO_G_PER_CM3 = 1.66053906660

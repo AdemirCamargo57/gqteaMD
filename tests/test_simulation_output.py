@@ -189,3 +189,21 @@ def test_geometry_path_is_rewritten_each_step_with_forces(tmp_path):
     assert lines[0] == "1"
     assert lines[1].startswith(f"step={final_state.step}")
     assert len(lines[2].split()) == 10
+
+
+def test_initial_forces_carry_the_virial():
+    from gqteaMD.core.cell import Cell
+    from gqteaMD.core.state import State, System
+    from gqteaMD.forces.base import ForceResult
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.simulation.engine import Simulation
+
+    class Provider:
+        def compute(self, system, state):
+            return ForceResult(energy=0.0, forces=np.zeros_like(state.positions), virial=np.eye(3))
+
+    system = System(["Ar"], np.array([39.948]), Cell(20.0, 20.0, 20.0))
+    state = State(np.array([[1.0, 1.0, 1.0]]), np.zeros((1, 3)), np.zeros((1, 3)))
+    simulation = Simulation(system, state, VelocityVerletIntegrator(0.5), Provider())
+    simulation.initialize_forces()
+    np.testing.assert_array_equal(simulation.state.virial, np.eye(3))

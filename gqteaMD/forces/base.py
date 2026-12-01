@@ -17,6 +17,7 @@ class ForceResult:
     energy: float
     forces: np.ndarray
     metadata: dict[str, object] = field(default_factory=dict)
+    virial: np.ndarray | None = None  # 3x3, eV: sum d (x) f; None when the provider does not compute it
 
 
 class ForceProvider(Protocol):

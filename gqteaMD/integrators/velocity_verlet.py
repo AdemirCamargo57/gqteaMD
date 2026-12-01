@@ -53,5 +53,6 @@ class VelocityVerletIntegrator:
             velocities=velocities_new,
             forces=result.forces,
             energy=result.energy,
+            virial=result.virial,
         )
         return updated_state.with_updates(total_energy=updated_state.kinetic_energy(system.masses) + result.energy)

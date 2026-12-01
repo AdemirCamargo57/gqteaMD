@@ -40,6 +40,7 @@ class Simulation:
             forces=result.forces,
             energy=result.energy,
             total_energy=self.state.kinetic_energy(self.system.masses) + result.energy,
+            virial=result.virial,
         )
 
     def run(

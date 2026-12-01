@@ -68,6 +68,7 @@ class State:
     step: int = 0
     time_fs: float = 0.0
     image_flags: np.ndarray | None = None
+    virial: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         """Normalize array fields and create missing image flags."""
@@ -88,10 +89,17 @@ class State:
             if image_flags.shape != positions.shape:
                 raise ValueError("Image flags must have the same shape as positions")
 
+        virial = self.virial
+        if virial is not None:
+            virial = np.asarray(virial, dtype=float)
+            if virial.shape != (3, 3):
+                raise ValueError("Virial must have shape (3, 3)")
+
         object.__setattr__(self, "positions", positions)
         object.__setattr__(self, "velocities", velocities)
         object.__setattr__(self, "forces", forces)
         object.__setattr__(self, "image_flags", image_flags)
+        object.__setattr__(self, "virial", virial)
 
     def with_updates(self, **changes: object) -> "State":
         """Return a copy of this state with selected fields replaced."""
