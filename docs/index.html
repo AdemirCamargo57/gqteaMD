@@ -92,7 +92,7 @@
         <div role="tabpanel" id="panel-dynamics" aria-labelledby="tab-dynamics" class="tab-panel" hidden>
           <p class="panel-lead">Velocity-Verlet integration in an orthorhombic box, in angstrom, femtoseconds, eV and amu.</p>
           <ul class="tool-list">
-            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat, a deterministic Nose-Hoover chain or Langevin dynamics, with a logged conserved energy that checks the run</li>
+            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat, a deterministic Nose-Hoover chain or Langevin dynamics; NPT with the C-rescale barostat (classical and UFF with a cutoff); a logged conserved energy checks the run</li>
             <li>Initial velocities from the Maxwell-Boltzmann distribution at a chosen temperature, with the centre-of-mass motion removed and a seed for reproducibility</li>
             <li>Periodic wrapping and minimum-image distances, with unwrapped coordinates kept so molecules never break across the box; a cutoff longer than half the box is refused</li>
             <li>Bond constraints (RATTLE): keep the bonds to hydrogen at their length and run with 1 fs instead of 0.5 fs time steps, half the quantum calculations</li>
@@ -309,7 +309,7 @@ log_interval = 1</code></pre>
         <h3 id="limits-title">Known limitations</h3>
         <ul>
           <li>xTB and Gaussian see an isolated molecule or cluster: there is no periodic quantum calculation, so no condensed phase with xTB or Gaussian forces.</li>
-          <li>No barostat (NPT), no constraints other than fixed bond lengths, and no thermostats other than Bussi, Nose-Hoover chains and Langevin. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
+          <li>No constraints other than fixed bond lengths, and no thermostats other than Bussi, Nose-Hoover chains and Langevin. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
           <li>The xtb 6.7.1 of the environment (required by xtb-python) gives wrong GFN2-xTB and GFN1-xTB forces for an atom pair exactly along a Cartesian axis; it matters at most for the first step of such a starting geometry (fixed in xtb 6.8.0).</li>
           <li>One process at a time: forces are not computed in parallel by gqteaMD itself (Gaussian and xTB use their own threads). Linux only.</li>
         </ul>

@@ -102,7 +102,7 @@ temperature_K = 300.0
 seed = 1
 thermostat = "bussi"
 thermostat_tau_fs = 100.0</code></pre>
-      <p>A common plan: equilibrate with the thermostat, then continue for the production run, in NVT or, to study energy-conserving dynamics, in NVE from the restart file (<a href="manual.html#restart-file">manual: restart file</a>). Under NVT the total energy changes on purpose.</p>
+      <p>A common plan: equilibrate with the thermostat, then continue for the production run, in NVT or, to study energy-conserving dynamics, in NVE from the restart file (<a href="manual.html#restart-file">manual: restart file</a>). Under NVT the total energy changes on purpose. Liquids are usually brought to their density with NPT (<code>barostat = "c-rescale"</code>) before production.</p>
       <h3>Temperature from the minimum</h3>
       <p>Velocities drawn at a temperature <i>T</i> from an energy minimum share their energy with the vibrations, so the run settles near <i>T</i>/2. To run near 300 K without a thermostat, start at about 600 K, as the ethanol example does.</p>
       <h3>Choosing the force method</h3>

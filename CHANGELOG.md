@@ -6,6 +6,12 @@ spirit: before 1.0, a minor version may change the input or the results.
 ## Unreleased
 
 ### Added
+- NPT: a stochastic cell-rescaling barostat, `[dynamics] barostat = "c-rescale"` with
+  `pressure_bar`, `barostat_tau_fs`, `barostat_compressibility_per_bar` and `barostat_interval`
+  (classical and UFF with a cutoff, with a thermostat). It scales the box and the molecular
+  centers of mass, keeps constraints, books its energy in `conserved_eV`, and restarts exactly;
+  trajectories carry `Lattice=` and GEOMETRY the cell. Examples: liquid argon (1.407 g/cm^3 at
+  87 K and 1 bar; experiment 1.395) and a UFF water box.
 - Pressure: `[output] log_pressure = true` adds `volume_A3`, `pressure_bar` and `density_g_cm3`
   to the log for classical and UFF runs. The pressure is the molecular one (molecules from bonds
   and constraints) from the virial that both providers now return; on a dilute Lennard-Jones gas

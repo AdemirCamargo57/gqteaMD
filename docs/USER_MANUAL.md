@@ -31,6 +31,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
   - [`[output]`](#output)
   - [`[restart]`](#restart)
   - [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)
+  - [Barostat (NPT Pressure Control)](#barostat-npt-pressure-control)
   - [`[constraints]` (Bond Constraints)](#constraints-bond-constraints)
 - [9. Harmonic Force Provider](#9-harmonic-force-provider)
 - [10. Classical Force Provider](#10-classical-force-provider)
@@ -623,12 +624,17 @@ Optional fields:
   couple to the heat bath more weakly. The default is `100.0`.
 - `thermostat_chain_length`: number of thermostats in the Nose-Hoover chain.
   The default is `3`.
+- `barostat`, `pressure_bar`, `barostat_tau_fs`,
+  `barostat_compressibility_per_bar`, `barostat_interval`: pressure control
+  (NPT), described in
+  [Barostat (NPT Pressure Control)](#barostat-npt-pressure-control).
 
 gqteaMD integrates with velocity Verlet. Without a thermostat the dynamics are
 NVE (constant energy), and the center-of-mass motion removed at initialization
 stays removed throughout the run. With a thermostat the dynamics sample the
-canonical (NVT) ensemble at `temperature_K`. Barostats are a planned
-extension point and are not implemented yet.
+canonical (NVT) ensemble at `temperature_K`. With a barostat the dynamics
+sample the isothermal-isobaric (NPT) ensemble; see
+[Barostat (NPT Pressure Control)](#barostat-npt-pressure-control).
 
 See [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)
 for details.
@@ -833,6 +839,88 @@ gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperat
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat nose-hoover --thermostat-chain-length 3
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat langevin --thermostat-tau-fs 100
 ```
+
+### Barostat (NPT Pressure Control)
+
+With `barostat = "c-rescale"` the box follows a target pressure and the run
+samples the isothermal-isobaric (NPT) ensemble together with the thermostat.
+It is isotropic stochastic cell rescaling (Bernetti and Bussi, J. Chem. Phys.
+153, 114107, 2020): every `barostat_interval` steps the box and the center of
+mass of every molecule are scaled so the pressure approaches `pressure_bar`.
+Molecules keep their shape, so bond constraints stay satisfied.
+
+```toml
+[dynamics]
+timestep_fs = 5.0
+steps = 20000
+temperature_K = 87.0
+seed = 1
+thermostat = "bussi"
+thermostat_tau_fs = 500.0
+barostat = "c-rescale"
+pressure_bar = 1.0
+barostat_tau_fs = 2000.0
+barostat_compressibility_per_bar = 2.0e-4
+barostat_interval = 10
+```
+
+Keys:
+
+- `barostat`: `"none"` (the default) or `"c-rescale"`.
+- `pressure_bar`: target pressure in bar. The default is `1.0`.
+- `barostat_tau_fs`: coupling time in femtoseconds. The default is `2000.0`.
+- `barostat_compressibility_per_bar`: isothermal compressibility in 1/bar. The
+  default is `4.5e-5` (water). Only its ratio to the coupling time matters, so
+  for another liquid it only changes how fast the box responds.
+- `barostat_interval`: apply the barostat every this many steps. The default is
+  `10`.
+- `seed`: also seeds the barostat's random numbers.
+
+Requirements:
+
+- A thermostat and `temperature_K`.
+- The `classical` or `uff` force provider with `cutoff_angstrom`. The box must
+  stay at least twice the cutoff; the run stops with a message naming the
+  barostat if it shrinks below that.
+- `tail_correction = true` is recommended, since the pressure of a liquid
+  depends on the cut-off tail.
+- Start from a box near the expected density, or run a short NVT first.
+- NPT is TOML-only: direct XYZ runs have no command-line flags for it.
+
+Outputs:
+
+- The log always has `volume_A3`, `pressure_bar` and `density_g_cm3`.
+  `conserved_eV` is `total_eV` plus the thermostat's term, plus `P_0 V` and the
+  barostat's heat, so it stays constant up to the integration error.
+- Trajectory frames carry `Lattice="a 0 0 0 b 0 0 0 c"` with the current box.
+- `GEOMETRY` carries `cell=a,b,c`.
+- `RESTART` carries the box and the barostat state, so a resumed run continues
+  exactly.
+
+Notes:
+
+- The barostat assumes the total momentum stays at zero (the default:
+  velocities start without center-of-mass motion and the thermostats keep it
+  so). With `remove_com_motion = false` the pressure contains the center-of-mass
+  motion and the volume is biased by about 1/N.
+- In very small systems the volume step itself biases the averages slightly
+  (about 1.5% in a 32-atom ideal gas with the default coupling); for liquids of
+  hundreds of atoms this is negligible.
+
+Examples (in `examples/`):
+
+- `classical_argon_npt.toml`: liquid argon, 256 atoms, 87 K, 1 bar, 100 ps.
+  `tools/make_argon_box.py` makes the start: it melts an fcc lattice at 300 K
+  (a perfect fcc start stays solid at 87 K). Measured over the second half of
+  the run, the density is 1.407 +/- 0.017 g/cm^3, against 1.395 g/cm^3 for
+  liquid argon; the mean pressure is -20 +/- 124 bar and the mean temperature
+  86 K.
+- `uff_water_box_npt.toml`: 216 water molecules with H-bond constraints.
+  `tools/make_water_box.py` places clash-free random orientations. The box
+  starts at 0.70 g/cm^3. UFF is not parameterized for liquid water: with it
+  the box is above 1 bar there (about +280 bar on average) and the barostat
+  lets it expand slowly, to 0.685 g/cm^3 after 10 ps, not yet at equilibrium.
+  The density is UFF's, not water's.
 
 ### `[constraints]` (Bond Constraints)
 
@@ -1452,6 +1540,9 @@ Columns:
 - `conserved_eV` (only with a thermostat): `total_eV` plus the thermostat's own
   energy, the quantity a thermostatted run conserves (see
   [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)).
+  With a barostat the log also has `volume_A3`, `pressure_bar` and
+  `density_g_cm3`, and `conserved_eV` also includes the barostat's terms (see
+  [Barostat (NPT Pressure Control)](#barostat-npt-pressure-control)).
 
 If the log file already exists, new rows are appended to the end of the file.
 The header is not duplicated.
@@ -1497,7 +1588,8 @@ the file.
 gqteaMD rewrites `GEOMETRY` at every calculation step. It contains one latest
 snapshot with ten atom-line columns: symbol, x, y, z, vx, vy, vz, Fx, Fy, Fz.
 Positions are in angstrom, velocities are in angstrom/fs, and forces are in
-eV/angstrom.
+eV/angstrom. When the run has a cell, `GEOMETRY` also carries `cell=a,b,c`
+(the current box in angstrom, which changes during an NPT run).
 
 The legacy `pos.xyz`, `vel.xyz`, and `forces.xyz` files are no longer written.
 
@@ -1723,7 +1815,6 @@ Try a smaller timestep and tighter SCF settings.
 
 The first version does not yet include:
 
-- Barostats.
 - Classical dihedral and Coulomb force-field terms.
 - Constraints other than fixed bond lengths (angles, rigid groups); bond
   constraints are available (`[constraints]`).

@@ -136,6 +136,16 @@ gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperat
 gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat langevin
 ```
 
+With `barostat = "c-rescale"` (classical or UFF with a cutoff, plus a thermostat)
+the box follows `pressure_bar`: NPT.
+
+```toml
+[dynamics]
+thermostat = "bussi"
+barostat = "c-rescale"
+pressure_bar = 1.0
+```
+
 ## Bond Constraints (1 fs Time Steps)
 
 The stretches of bonds to hydrogen are the fastest motions and limit the time

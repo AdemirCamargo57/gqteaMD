@@ -10,7 +10,7 @@ integration and swappable force providers. Force backends: `harmonic` (mock,
 for tests/dry runs), `classical` (harmonic bonds + Lennard-Jones), `uff` (a UFF
 subset), `xtb` (via xtb-python/ASE or the xTB executable), and `gaussian`
 (single-point forces). Temperature control is available via the Bussi (CSVR),
-Nose-Hoover chain or Langevin thermostat for NVT; the default is NVE. Scope is ground-state classical and quantum
+Nose-Hoover chain or Langevin thermostat for NVT; the default is NVE; the C-rescale barostat gives NPT for classical and UFF runs. Scope is ground-state classical and quantum
 MD only: excited-state / surface-hopping dynamics live in the separate
 `gqteashmd` program and must not be added here.
 
@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 319 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 351 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -43,8 +43,8 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 
 Data flow: `cli.py`/`config.py` build a `System` + `State`, then
 `simulation/engine.py` runs the loop: each step calls the `Integrator`, which
-calls the `ForceProvider`; an optional `Thermostat` is applied after the step;
-then outputs/restarts are written.
+calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat` (which replaces the
+`System`: new cell), are applied after the step; then outputs/restarts are written.
 
 - `core/`
   - `state.py` — immutable frozen dataclasses `System` (symbols, masses, cell,
@@ -68,6 +68,9 @@ then outputs/restarts are written.
   the virial `sum d (x) f`) serve the classical and UFF nonbonded terms.
 - `integrators/velocity_verlet.py` — the NVE integrator; becomes RATTLE when
   `system.constraints` is non-empty.
+- `barostats/` — `base.py` (`Barostat` protocol: `apply(system, state, provider) -> (System, State)`,
+  `conserved_energy_term(system)`, restart state), `c_rescale.py` (Bernetti-Bussi C-rescale:
+  molecular COM scaling every `barostat_interval` steps, forces recomputed, heat booked).
 - `thermostats/` — `base.py` (`Thermostat` Protocol: `apply`,
   `conserved_energy_term`, `restart_state`, `load_restart_state`), `bussi.py`
   (CSVR/NVT), `nose_hoover.py` (Nose-Hoover chain, MTTK 1996 integration with
@@ -98,6 +101,9 @@ then outputs/restarts are written.
 
 ## Gotchas
 
+- A barostat changes `System.cell` during the run: code must take the cell from the current
+  system, never cache it; image flags are recomputed after each barostat move so unwrapped
+  coordinates stay continuous.
 - The logged pressure is the molecular one (molecules = bond graph + constraints); UFF's
   bonded virial is `sum x_i (x) F_i` over molecule-unwrapped coordinates, exact only because
   every bonded term lies within one molecule. `tests/virial_checks.py` checks a virial against
