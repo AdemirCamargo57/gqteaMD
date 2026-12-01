@@ -329,3 +329,71 @@ def test_resuming_an_nvt_restart_with_a_barostat_starts_it_fresh_with_a_note(tmp
     run_config_command(_npt_toml(tmp_path, steps=5, resume=True))
     err = capsys.readouterr().err
     assert "no barostat state" in err and "the barostat starts fresh" in err
+
+
+def _ideal_gas_volumes(n=32, temperature=300.0, mean_volume=2000.0, steps=30000, equilibration=2000):
+    """Non-interacting argon (epsilon = 0) under Langevin + C-rescale: the sampled volumes."""
+    from gqteaMD.core.units import BOLTZMANN_EV_PER_K
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.simulation.engine import Simulation
+    from gqteaMD.thermostats.langevin import LangevinThermostat
+
+    kt = BOLTZMANN_EV_PER_K * temperature
+    pressure_bar = (n + 1) * kt / mean_volume * EV_PER_ANGSTROM3_TO_BAR
+    box = mean_volume ** (1.0 / 3.0)
+    rng = np.random.default_rng(6)
+    positions = rng.uniform(0.0, box, (n, 3))
+    system = System(["Ar"] * n, np.full(n, 39.948), Cell(box, box, box))
+    provider = ClassicalForceProvider(["Ar"] * n, [], {"Ar": LennardJonesType(0.0, 3.4)}, cutoff_angstrom=1.0)
+    state = State(positions, initial_velocities(system, positions, temperature, seed=7), np.zeros_like(positions))
+    barostat = _barostat(pressure_bar=pressure_bar, temperature_K=temperature, tau_fs=500.0,
+                         compressibility_per_bar=1.0 / pressure_bar, timestep_fs=5.0, interval=1, seed=8)
+    simulation = Simulation(system, state, VelocityVerletIntegrator(5.0), provider,
+                            thermostat=LangevinThermostat(temperature, 50.0, 5.0, seed=9), barostat=barostat)
+    volumes = []
+    for _ in range(steps):
+        simulation.run(1)
+        if simulation.state.step > equilibration:
+            volumes.append(simulation.system.cell.volume)
+    return np.array(volumes), (n + 1) * kt / (pressure_bar / EV_PER_ANGSTROM3_TO_BAR), n
+
+
+def test_an_ideal_gas_samples_the_exact_npt_volume_distribution():
+    """P(V) ~ V^N exp(-P_0 V / kT): <V> = (N + 1) kT / P_0, Var(V) = (N + 1) (kT / P_0)^2.
+
+    The Euler step in eps biases <V> by about +1.5% at dt_p/tau_p = 0.01 for these 32 atoms, and over
+    30000 steps Var(V) scatters by about +-15% between seeds (measured), hence the tolerances. Without
+    the kT/V term <V> would be about 3% low.
+    """
+    volumes, mean_expected, n = _ideal_gas_volumes()
+    assert np.mean(volumes) == pytest.approx(mean_expected, rel=0.05)
+    assert np.var(volumes) == pytest.approx(mean_expected**2 / (n + 1), rel=0.40)
+
+
+def test_an_npt_lennard_jones_liquid_holds_its_pressure_and_conserves_its_energy(tmp_path):
+    """108 argon atoms, melted at 300 K, then NPT at 90 K and 1 bar: <P> = P_0 within the statistical
+    error, a liquid density, and conserved_eV varies only by the integration error while total_eV moves."""
+    from gqteaMD.simulation.engine import Simulation
+    from gqteaMD.thermostats.bussi import BussiThermostat
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+
+    system, state, _provider = _argon(n_side=3, step=0, cutoff=7.5)
+    provider = ClassicalForceProvider(["Ar"] * system.natoms, [], {"Ar": ARGON}, cutoff_angstrom=7.5,
+                                      tail_correction=True)
+    barostat = _barostat(pressure_bar=1.0, tau_fs=1000.0, compressibility_per_bar=2.0e-4, interval=10, seed=11)
+    melt = Simulation(system, state, VelocityVerletIntegrator(5.0), provider,
+                      thermostat=BussiThermostat(300.0, 100.0, 5.0, seed=13))
+    melt.run(2000)  # melt the fcc start at fixed volume
+    simulation = Simulation(melt.system, melt.state, VelocityVerletIntegrator(5.0), provider,
+                            thermostat=BussiThermostat(90.0, 100.0, 5.0, seed=12), barostat=barostat)
+    simulation.run(12000, log_path=tmp_path / "md.log", log_interval=10)
+    lines = (tmp_path / "md.log").read_text().splitlines()
+    header = lines[0].split()
+    rows = np.array([[float(v) for v in line.split()] for line in lines[1:]])[200:]  # after 10 ps
+    pressure = rows[:, header.index("pressure_bar")]
+    density = rows[:, header.index("density_g_cm3")]
+    assert abs(np.mean(pressure) - 1.0) < 120.0
+    assert 1.25 < np.mean(density) < 1.50
+    conserved = rows[:, header.index("conserved_eV")]
+    total = rows[:, header.index("total_eV")]
+    assert np.ptp(conserved) < 0.1 * np.ptp(total)
