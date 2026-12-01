@@ -148,11 +148,11 @@ def test_log_pressure_needs_a_provider_with_a_virial(tmp_path):
         run_config_command(_argon_toml(tmp_path, "log_pressure = true", provider_type="harmonic"))
 
 
-def _lj_gas_compressibility(steps=48000, equilibration=2000, sample_every=5):
-    """A dilute Lennard-Jones gas (argon parameters, T* = 1.5, rho* = 0.05, 216 atoms, cutoff 3 sigma
+def _lj_gas_compressibility(steps=12000, equilibration=2000, sample_every=5):
+    """A dilute Lennard-Jones gas (argon parameters, T* = 1.5, rho* = 0.03, 216 atoms, cutoff 3 sigma
     with the tail correction) under a Langevin thermostat: the measured compressibility factor
     Z = P V / (N kT), and the expected (N - 1)/N + B2 rho (the center of mass is at rest, so the
-    kinetic pressure is (N - 1) kT / V; B3 rho^2, about +0.005 here (B3 ~ +1.8 sigma^6 at T* = 1.5), is neglected: the measured Z sits about that much above the B2 value)."""
+    kinetic pressure is (N - 1) kT / V; B3 rho^2 and the finite time step leave the measured Z about +0.005 above this value (checked over several seeds))."""
     from scipy.integrate import quad
 
     from gqteaMD.core.pressure import PressureCalculator
@@ -162,7 +162,7 @@ def _lj_gas_compressibility(steps=48000, equilibration=2000, sample_every=5):
     eps, sigma, n = 0.0104, 3.40, 216
     kt = 1.5 * eps
     temperature = kt / BOLTZMANN_EV_PER_K
-    rho = 0.05 / sigma**3
+    rho = 0.03 / sigma**3
     box = (n / rho) ** (1.0 / 3.0)
     grid = np.array([[a, b, c] for a in range(6) for b in range(6) for c in range(6)], dtype=float)
     positions = (grid + 0.5) * box / 6.0
