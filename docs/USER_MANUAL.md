@@ -821,7 +821,7 @@ Notes:
   vibrations, so the parts can sit at different temperatures for tens of
   picoseconds while the total reads on target, which biases equilibrium
   properties such as the NPT density. Measured with a Bussi thermostat:
-  ethane (OPLS-AA, 183 K target) had translation, rotation and vibration at
+  ethane (OPLS-AA, 184 K target, overall T 183 K) had translation, rotation and vibration at
   241, 237 and 155 K, and TIP3P water (300 K target) at 342, 332 and 93 K. Use
   the Langevin thermostat to equilibrate such systems and for equilibrium
   properties: it acts on every atom separately and restores equal sharing. It
@@ -1311,8 +1311,8 @@ core. Over its last 15 ps (mean +/- standard deviation of the logged values)
 the density is 0.540 +/- 0.008 g/cm^3 (experiment: about 0.54 g/cm^3 at 184 K),
 the pressure -54 +/- 246 bar and the temperature 185.1 K; translation,
 rotation and vibration temperatures are 186.2, 184.9 and 184.9 K. With a
-Bussi thermostat the same system had them at 241, 237 and 155 K (183 K
-target) and the density came out low; see the thermostat section. An
+Bussi thermostat the same system had them at 241, 237 and 155 K (184 K
+target; the overall temperature read 183 K) and the density came out low; see the thermostat section. An
 independent OPLS-AA calculation confirmed the force field itself.
 
 ## 11. UFF Force Provider
