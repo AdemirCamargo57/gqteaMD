@@ -6,7 +6,7 @@ import numpy as np
 
 from gqteaMD.core.cell import Cell
 
-_BLOCK_PAIRS = 1_000_000  # candidate pairs per vectorized row block (memory ~ 24 MB)
+_BLOCK_PAIRS = 1_000_000  # candidate pairs per vectorized row block (peak memory ~100 MB with temporaries)
 
 
 def minimum_image_pairs(cell: Cell, positions: np.ndarray, radius_angstrom: float) -> tuple[np.ndarray, np.ndarray]:
@@ -76,6 +76,9 @@ class VerletList:
         positions = np.asarray(positions, dtype=float)
         if not self._is_complete(cell, positions):
             self._i, self._j = minimum_image_pairs(cell, positions, self.list_radius)
+            # callers get these arrays themselves: make writes fail instead of corrupting the list
+            self._i.flags.writeable = False
+            self._j.flags.writeable = False
             self._reference = positions.copy()
             self._reference_lengths = cell.lengths
             self.rebuilds += 1

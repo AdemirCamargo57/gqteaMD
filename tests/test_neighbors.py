@@ -106,3 +106,13 @@ def test_the_list_never_misses_a_pair_under_random_motion_and_rescaling():
         i, j = neighbor_list.pairs(cell, positions)
         assert _brute(cell, positions, 3.5) <= _listed(i, j)
     assert 1 < neighbor_list.rebuilds < 60
+
+
+def test_listed_pairs_are_read_only():
+    """Callers get the list's own arrays; writing into them would corrupt the cached list."""
+    cell, positions = _random_box()
+    i, j = VerletList(4.0, 1.0).pairs(cell, positions)
+    with pytest.raises(ValueError):
+        i[0] = 1
+    with pytest.raises(ValueError):
+        j[0] = 1

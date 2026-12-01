@@ -622,3 +622,21 @@ def test_vectorized_uff_nonbonded_equals_the_pair_loops(exclusions, lj_14, coulo
     assert coulomb == pytest.approx(expected_coulomb, rel=1e-10, abs=1e-10)
     np.testing.assert_allclose(lj_forces + coulomb_forces, expected_forces, rtol=1e-10, atol=1e-10)
     assert result.metadata["lennard_jones_energy"] == pytest.approx(expected_lj, rel=1e-10, abs=1e-10)
+
+
+@pytest.mark.parametrize("use_neighbor_list", [True, False])
+def test_a_uff_pair_exactly_at_the_cutoff_counts(use_neighbor_list):
+    """The cutoff is inclusive (r <= cutoff), with and without the neighbor list."""
+    from gqteaMD.forces.uff import _params
+    from gqteaMD.forces.uff_parameters import KCAL_PER_MOL_TO_EV
+
+    system = System(["H", "H"], np.array([1.008, 1.008]), Cell(20.0, 20.0, 20.0))
+    provider = UFFForceProvider(cutoff_angstrom=6.0, atom_types=["H_", "H_"], bonds=[],
+                                use_neighbor_list=use_neighbor_list)
+    at = State(np.array([[1.0, 1.0, 1.0], [7.0, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
+    p = _params("H_")
+    x, depth = p.x1, p.d1_kcal_per_mol * KCAL_PER_MOL_TO_EV
+    expected = depth * ((x / 6.0) ** 12 - 2.0 * (x / 6.0) ** 6)
+    assert provider.compute(system, at).metadata["lennard_jones_energy"] == pytest.approx(expected, rel=1e-12)
+    beyond = State(np.array([[1.0, 1.0, 1.0], [7.0001, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
+    assert provider.compute(system, beyond).metadata["lennard_jones_energy"] == 0.0

@@ -442,9 +442,9 @@ class UFFForceProvider:
 
         The skin does not enter: the neighbor list stores atom pairs, and every force
         evaluation recomputes the minimum-image distance from the current positions. The
-        minimum-image distance is a metric on the periodic cell, so a pair left out of the
-        list (farther than cutoff + skin at build time, each atom moving at most skin/2
-        before a rebuild) is still beyond the cutoff.
+        minimum-image distance is a metric on the periodic cell, and ``VerletList`` rebuilds
+        the list before any pair left out of it can come within the cutoff (also when the box
+        is rescaled), so a pair outside the list is still beyond the cutoff.
         """
         system.cell.check_cutoff(self.cutoff_angstrom, "The UFF cutoff_angstrom")
 

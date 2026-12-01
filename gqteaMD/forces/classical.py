@@ -52,6 +52,8 @@ class ClassicalForceProvider:
         self.use_neighbor_list = bool(use_neighbor_list)
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
         self._bonded_pairs = {tuple(sorted((bond.atom_i, bond.atom_j))) for bond in self.bonds}
+        natoms = len(self.atom_types)
+        self._bonded_keys = np.array(sorted(a * natoms + b for a, b in self._bonded_pairs), dtype=np.int64)
 
         if self.cutoff_angstrom is not None and self.cutoff_angstrom <= 0:
             raise ValueError("Classical cutoff_angstrom must be positive")
@@ -92,8 +94,18 @@ class ClassicalForceProvider:
                 "provider": "classical",
                 "bond_energy": bond_energy,
                 "lennard_jones_energy": lj_energy,
+                "use_neighbor_list": self.use_neighbor_list,
+                "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
+                "neighbor_pair_count": self._neighbor_pair_count(system),
+                "neighbor_list_rebuilds": 0 if self._neighbor_list is None else self._neighbor_list.rebuilds,
             },
         )
+
+    def _neighbor_pair_count(self, system: System) -> int:
+        """Return the current number of candidate nonbonded pairs."""
+        if self._neighbor_list is not None and self._neighbor_list.rebuilds > 0:
+            return self._neighbor_list.pair_count
+        return system.natoms * (system.natoms - 1) // 2
 
     def _compute_bonds(self, system: System, state: State, forces: np.ndarray) -> float:
         """Accumulate harmonic bond energy and forces."""
@@ -131,9 +143,8 @@ class ClassicalForceProvider:
         else:
             i, j = np.triu_indices(natoms, k=1)
         keep = self._has_lj[i] & self._has_lj[j]
-        if self.exclude_bonded and self._bonded_pairs:
-            bonded_keys = np.array([a * natoms + b for a, b in self._bonded_pairs], dtype=np.int64)
-            keep &= ~np.isin(i.astype(np.int64) * natoms + j, bonded_keys)
+        if self.exclude_bonded and self._bonded_keys.size:
+            keep &= ~np.isin(i.astype(np.int64) * natoms + j, self._bonded_keys)
         i, j = i[keep], j[keep]
         d = pair_displacements(system.cell, state.positions, i, j)
         distance2 = np.einsum("pk,pk->p", d, d)

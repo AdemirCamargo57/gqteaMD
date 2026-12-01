@@ -199,3 +199,34 @@ def test_toml_classical_neighbor_list_keys():
     assert provider.use_neighbor_list is False and provider.neighbor_skin_angstrom == 1.5
     default = _build_classical_force_provider({"force_provider": {"type": "classical", "cutoff_angstrom": 8.0}}, ["Ar"])
     assert default.use_neighbor_list is True and default.neighbor_skin_angstrom == 2.0
+
+
+def test_classical_metadata_reports_the_neighbor_list():
+    from gqteaMD.forces.classical import ClassicalForceProvider
+
+    system, state, types, lj, bonds = _mixed_box()
+    listed = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5, neighbor_skin_angstrom=1.5)
+    metadata = listed.compute(system, state).metadata
+    assert metadata["use_neighbor_list"] is True and metadata["neighbor_skin_angstrom"] == 1.5
+    assert metadata["neighbor_list_rebuilds"] == 1
+    assert 0 < metadata["neighbor_pair_count"] < system.natoms * (system.natoms - 1) // 2
+
+    plain = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5, use_neighbor_list=False)
+    metadata = plain.compute(system, state).metadata
+    assert metadata["neighbor_list_rebuilds"] == 0
+    assert metadata["neighbor_pair_count"] == system.natoms * (system.natoms - 1) // 2
+
+
+@pytest.mark.parametrize("use_neighbor_list", [True, False])
+def test_a_classical_pair_exactly_at_the_cutoff_counts(use_neighbor_list):
+    """The cutoff is inclusive (r <= cutoff), with and without the neighbor list."""
+    from gqteaMD.forces.classical import ClassicalForceProvider, LennardJonesType
+
+    system = System(["Ar", "Ar"], np.array([39.948, 39.948]), Cell(20.0, 20.0, 20.0))
+    lj = {"Ar": LennardJonesType(0.0104, 3.40)}
+    provider = ClassicalForceProvider(["Ar", "Ar"], [], lj, cutoff_angstrom=8.5, use_neighbor_list=use_neighbor_list)
+    at = State(np.array([[1.0, 1.0, 1.0], [9.5, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
+    s6 = (3.40 / 8.5) ** 6
+    assert provider.compute(system, at).energy == pytest.approx(4.0 * 0.0104 * (s6 * s6 - s6), rel=1e-12)
+    beyond = State(np.array([[1.0, 1.0, 1.0], [9.5001, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
+    assert provider.compute(system, beyond).energy == 0.0

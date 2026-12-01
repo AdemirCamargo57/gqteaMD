@@ -4,6 +4,9 @@ Each kernel takes the minimum-image vectors d = r_i - r_j of the pairs (shape (n
 parameters, and returns the per-pair energies (n,) and the force on atom i of every pair (n, 3);
 the force on atom j is the opposite. ``reduce_pairs`` sums them into the total energy, per-atom
 forces and the virial tensor sum d (x) f (the quantity the pressure needs, Stage C).
+
+Kernels do not guard r = 0: callers remove (or refuse) zero-distance pairs first; the providers
+raise a clear error for coincident atoms.
 """
 
 from __future__ import annotations
