@@ -1,6 +1,14 @@
 """Stochastic cell rescaling (C-rescale) barostat.
 
-Bernetti and Bussi, J. Chem. Phys. 153, 114107 (2020), isotropic. With eps = ln V,
+Bernetti and Bussi, J. Chem. Phys. 153, 114107 (2020), isotropic. Their eps equation uses the
+full kinetic energy; gqteaMD's P is the molecular pressure, whose kinetic part comes from the
+centers of mass with the total momentum held at zero (velocities start without center-of-mass
+motion, and the Bussi, Nose-Hoover and Langevin thermostats keep it so), and averages
+(N_mol - 1) kT/V. The kT/V term supplies the missing translation: the Ito stationary
+distribution of the equation below is then exactly P(V) ~ V^N_mol exp(-P_0 V / kT). Do not
+remove it; tests/test_barostat.py checks <V> = (N + 1) kT / P_0 on an ideal gas.
+
+With eps = ln V,
 
     d eps = -(beta_T / tau_p) (P_0 - P - kT/V) dt + sqrt(2 kT beta_T / (V tau_p)) dW,
 
@@ -92,7 +100,7 @@ class CRescaleBarostat:
             result = force_provider.compute(new_system, moved)
         except ValueError as error:
             a, b, c = new_system.cell.lengths
-            raise ValueError(f"The barostat shrank the box to {a:.3f} x {b:.3f} x {c:.3f} angstrom: {error}") from error
+            raise ValueError(f"The barostat resized the box to {a:.3f} x {b:.3f} x {c:.3f} angstrom: {error}") from error
         kinetic_before = state.kinetic_energy(system.masses)
         kinetic_after = moved.kinetic_energy(system.masses)
         self.heat_eV -= (
@@ -111,6 +119,8 @@ class CRescaleBarostat:
 
         Works on unwrapped coordinates (each molecule rebuilt in one piece) and recomputes the
         wrapped positions and image flags in the new box, so unwrapped trajectories stay continuous.
+        A molecule whose atoms are not in one piece in the unwrapped coordinates (inconsistent
+        image flags) is rebuilt in one piece, so those atoms move by whole box lengths.
         """
         masses = system.masses
         local = molecules.local_positions(system.cell, state.unwrapped_positions(system.cell))

@@ -148,7 +148,7 @@ def test_a_restored_barostat_continues_exactly():
 def test_a_box_squeezed_below_twice_the_cutoff_names_the_barostat():
     system, state, provider = _argon(step=1)
     barostat = _barostat(pressure_bar=1.0e5, compressibility_per_bar=1.0e-3, tau_fs=10.0, timestep_fs=1.0, interval=1)
-    with pytest.raises(ValueError, match="The barostat shrank the box to"):
+    with pytest.raises(ValueError, match="The barostat resized the box to"):
         barostat.apply(system, state, provider)
 
 
