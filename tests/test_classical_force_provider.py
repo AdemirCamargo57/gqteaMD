@@ -230,3 +230,24 @@ def test_a_classical_pair_exactly_at_the_cutoff_counts(use_neighbor_list):
     assert provider.compute(system, at).energy == pytest.approx(4.0 * 0.0104 * (s6 * s6 - s6), rel=1e-12)
     beyond = State(np.array([[1.0, 1.0, 1.0], [9.5001, 1.0, 1.0]]), np.zeros((2, 3)), np.zeros((2, 3)))
     assert provider.compute(system, beyond).energy == 0.0
+
+
+@pytest.mark.parametrize("use_neighbor_list", [True, False])
+def test_classical_virial_matches_the_box_strain_derivative(use_neighbor_list):
+    """Bonds and Lennard-Jones, molecules and pairs across the box faces."""
+    from virial_checks import strain_virial_diagonal
+
+    from gqteaMD.forces.classical import ClassicalForceProvider
+
+    system, state, types, lj, bonds = _mixed_box()
+    provider = ClassicalForceProvider(types, bonds, lj, cutoff_angstrom=8.5, use_neighbor_list=use_neighbor_list)
+    virial = provider.compute(system, state).virial
+    np.testing.assert_allclose(np.diag(virial), strain_virial_diagonal(provider, system, state), rtol=1e-6, atol=1e-8)
+    np.testing.assert_allclose(virial, virial.T, atol=1e-12)
+
+
+def test_classical_molecule_bonds_are_its_bonds():
+    from gqteaMD.forces.classical import ClassicalForceProvider
+
+    _system, _state, types, lj, bonds = _mixed_box()
+    assert ClassicalForceProvider(types, bonds, lj).molecule_bonds() == [(b.atom_i, b.atom_j) for b in bonds]

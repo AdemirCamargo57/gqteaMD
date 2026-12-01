@@ -84,8 +84,9 @@ class ClassicalForceProvider:
         system.cell.check_cutoff(self.cutoff_angstrom, "The classical cutoff_angstrom")
 
         forces = np.zeros_like(state.positions)
-        bond_energy = self._compute_bonds(system, state, forces)
-        lj_energy = self._compute_lennard_jones(system, state, forces)
+        virial = np.zeros((3, 3))
+        bond_energy = self._compute_bonds(system, state, forces, virial)
+        lj_energy = self._compute_lennard_jones(system, state, forces, virial)
         energy = bond_energy + lj_energy
         return ForceResult(
             energy=energy,
@@ -99,7 +100,12 @@ class ClassicalForceProvider:
                 "neighbor_pair_count": self._neighbor_pair_count(system),
                 "neighbor_list_rebuilds": 0 if self._neighbor_list is None else self._neighbor_list.rebuilds,
             },
+            virial=virial,
         )
+
+    def molecule_bonds(self) -> list[tuple[int, int]]:
+        """The bonded atom pairs, which define the molecules for the molecular pressure."""
+        return [(bond.atom_i, bond.atom_j) for bond in self.bonds]
 
     def _neighbor_pair_count(self, system: System) -> int:
         """Return the current number of candidate nonbonded pairs."""
@@ -107,7 +113,8 @@ class ClassicalForceProvider:
             return self._neighbor_list.pair_count
         return system.natoms * (system.natoms - 1) // 2
 
-    def _compute_bonds(self, system: System, state: State, forces: np.ndarray) -> float:
+    def _compute_bonds(self, system: System, state: State, forces: np.ndarray,
+                       virial: np.ndarray | None = None) -> float:
         """Accumulate harmonic bond energy and forces."""
         energy = 0.0
         for bond in self.bonds:
@@ -132,10 +139,13 @@ class ClassicalForceProvider:
             force = -bond.k_ev_per_angstrom2 * extension * displacement / distance
             forces[bond.atom_i] += force
             forces[bond.atom_j] -= force
+            if virial is not None:
+                virial += np.outer(displacement, force)
 
         return float(energy)
 
-    def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray) -> float:
+    def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray,
+                               virial: np.ndarray | None = None) -> float:
         """Accumulate Lennard-Jones nonbonded energy and forces (vectorized over pairs)."""
         natoms = system.natoms
         if self._neighbor_list is not None:
@@ -156,8 +166,10 @@ class ClassicalForceProvider:
         epsilon = np.sqrt(self._epsilon[i] * self._epsilon[j])
         sigma = 0.5 * (self._sigma[i] + self._sigma[j])
         pair_energy, pair_force = lennard_jones_12_6(d, epsilon, sigma)
-        energy, pair_forces, _virial = reduce_pairs(natoms, i, j, d, pair_energy, pair_force)
+        energy, pair_forces, pair_virial = reduce_pairs(natoms, i, j, d, pair_energy, pair_force)
         forces += pair_forces
+        if virial is not None:
+            virial += pair_virial
         return energy
 
 
