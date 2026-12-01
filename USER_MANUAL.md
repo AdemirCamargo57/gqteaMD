@@ -719,6 +719,8 @@ The restart file stores:
 - total energy
 - step number
 - simulation time
+- with a thermostat, its state: the Nose-Hoover chain's positions and momenta,
+  or the heat the Bussi thermostat exchanged and its random-number stream
 
 When a run is resumed, `steps` in `[dynamics]` means the number of additional
 steps to run after loading the restart state.
@@ -789,9 +791,15 @@ Notes:
   satisfied.
 - The reported temperature uses `3N - 3` degrees of freedom (minus one per bond
   constraint, see below), the same convention used to define the thermostat target.
-- A run resumed from a restart file starts the Nose-Hoover chain from rest and
-  reseeds the Bussi noise: the thermostat state is not stored in `RESTART` yet,
-  so `conserved_eV` starts again from the resumed state.
+- `RESTART` stores the thermostat's state, so a run resumed from it with the
+  same thermostat continues the interrupted run exactly: the same trajectory and
+  the same `conserved_eV` as a run that was never stopped (the saved Bussi
+  random-number stream replaces `seed`). The thermostat starts fresh instead,
+  with a note on the terminal, when the resumed run uses another thermostat or
+  another chain length, when `RESTART` was written without a thermostat or by
+  gqteaMD before 0.12, or when `resume_from_GEOMETRY` resumes from a later step
+  than the one `RESTART` was written at (write `RESTART` every step, `interval
+  = 1`, to avoid that). Then `conserved_eV` starts again from the resumed state.
 
 Direct XYZ runs enable the same thermostats with command-line flags:
 
@@ -1466,7 +1474,7 @@ gqteaMD run your_input.toml
 ```
 
 The simulation continues from the saved step, time, positions, velocities, and
-forces in `RESTART`.
+forces in `RESTART`, and a thermostat continues from its saved state.
 
 To restart from the latest output snapshot instead, make sure `GEOMETRY` and
 `RESTART` are present from a previous TOML run and set:
@@ -1643,7 +1651,6 @@ The first version does not yet include:
 
 - Barostats.
 - Thermostats other than Bussi (CSVR) and Nose-Hoover chains, such as Langevin.
-- Thermostat state in restart files (a resumed run restarts the thermostat).
 - Classical dihedral and Coulomb force-field terms.
 - Constraints other than fixed bond lengths (angles, rigid groups); bond
   constraints are available (`[constraints]`).

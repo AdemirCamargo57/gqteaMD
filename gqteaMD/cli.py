@@ -23,7 +23,7 @@ from gqteaMD.forces.mock import HarmonicForceProvider
 from gqteaMD.forces.uff import UFFForceProvider
 from gqteaMD.forces.xtb import XTBCommandForceProvider, XTBForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
-from gqteaMD.io.restart import read_restart
+from gqteaMD.io.restart import read_restart, read_thermostat_state
 from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
 from gqteaMD.simulation.ensemble import SUMMARY_NAME, prepare_ensemble, run_ensemble, summary_text
@@ -233,6 +233,7 @@ def run_config_command(config_path: str | Path) -> int:
 
     restart_config = config.get("restart", {})
     restart_path = _resolve(base_dir, restart_config.get("path", "RESTART"))
+    resuming = True
     if _restart_bool(restart_config, "resume_from_GEOMETRY", "resume_from_outputs"):
         system, state = _read_output_restart(config, base_dir, restart_path)
         symbols = system.symbols
@@ -242,6 +243,7 @@ def run_config_command(config_path: str | Path) -> int:
         symbols = system.symbols
         system = replace(system, constraints=_constraints_from_config(config, base_dir, system, state.positions))
     else:
+        resuming = False
         xyz_path = _resolve(base_dir, config["input"]["xyz"])
         symbols, positions, _comment = read_xyz(xyz_path)
         cell_config = config["cell"]
@@ -267,6 +269,8 @@ def run_config_command(config_path: str | Path) -> int:
     dynamics_config = config["dynamics"]
     integrator = VelocityVerletIntegrator(float(dynamics_config["timestep_fs"]))
     thermostat = _build_thermostat(dynamics_config)
+    if resuming and thermostat is not None:
+        _restore_thermostat(thermostat, restart_path, state.step)
     force_provider = _build_force_provider(config, base_dir, symbols)
 
     trajectory = output_config.get("trajectory", "TRAJEC.xyz")
@@ -402,6 +406,37 @@ def _build_thermostat(dynamics_config: dict) -> BussiThermostat | NoseHooverChai
         int(dynamics_config.get("thermostat_chain_length", 3)),
         f"The {str(name).strip().lower()} thermostat requires [dynamics] temperature_K",
     )
+
+
+def _restore_thermostat(
+    thermostat: BussiThermostat | NoseHooverChainThermostat, restart_path: Path, step: int
+) -> None:
+    """Continue the thermostat saved in the restart file, or say why it starts fresh.
+
+    The saved state belongs to the restart file's step, so it is used only when the run resumes
+    from that step (a GEOMETRY file is written every step, a restart file only every interval).
+    """
+    name = restart_path.name
+    saved = read_thermostat_state(restart_path)
+    if saved is None:
+        _note(f"{name} has no thermostat state (no thermostat, or gqteaMD before 0.12): the thermostat starts fresh")
+        return
+    restart_step = read_restart(restart_path)[1].step
+    if restart_step != step:
+        _note(
+            f"the thermostat state in {name} is from step {restart_step} and the geometry from step {step}:"
+            " the thermostat starts fresh"
+        )
+        return
+    try:
+        thermostat.load_restart_state(saved)
+    except ValueError as error:
+        _note(f"{error}: the thermostat starts fresh")
+
+
+def _note(message: str) -> None:
+    """Tell the user something about the run that is not an error."""
+    print(f"Note: {message}", file=sys.stderr)
 
 
 def _build_thermostat_from_args(args: argparse.Namespace) -> BussiThermostat | NoseHooverChainThermostat | None:

@@ -28,6 +28,7 @@ import numpy as np
 
 from gqteaMD.core.state import State, System
 from gqteaMD.core.units import BOLTZMANN_EV_PER_K
+from gqteaMD.thermostats.base import check_restart_kind
 
 # third-order Suzuki-Yoshida weights
 _W1 = 1.0 / (2.0 - 2.0 ** (1.0 / 3.0))
@@ -62,8 +63,7 @@ class NoseHooverChainThermostat:
         self._masses: np.ndarray | None = None  # Q_i, eV fs^2 (set on first use, needs N_f)
         self._dof: int | None = None
 
-    def _setup(self, system: System) -> None:
-        dof = system.degrees_of_freedom
+    def _setup(self, dof: int) -> None:
         if dof <= 0:
             raise ValueError("The Nose-Hoover thermostat needs at least one degree of freedom")
         kt = BOLTZMANN_EV_PER_K * self.target_temperature_K
@@ -74,7 +74,7 @@ class NoseHooverChainThermostat:
     def apply(self, system: System, state: State) -> State:
         """Advance the chain by one time step and scale the velocities accordingly."""
         if self._masses is None or self._dof != system.degrees_of_freedom:
-            self._setup(system)
+            self._setup(system.degrees_of_freedom)
         assert self._masses is not None and self._dof is not None
         q, p, xi = self._masses, self.momenta, self.positions
         kt = BOLTZMANN_EV_PER_K * self.target_temperature_K
@@ -118,3 +118,26 @@ class NoseHooverChainThermostat:
         chain_kinetic = float(np.sum(self.momenta**2 / (2.0 * self._masses)))
         chain_potential = self._dof * kt * float(self.positions[0]) + kt * float(np.sum(self.positions[1:]))
         return chain_kinetic + chain_potential
+
+    def restart_state(self) -> dict[str, np.ndarray]:
+        """The chain's positions and momenta, and N_f (0 before the first step), which fixes the masses."""
+        return {
+            "kind": np.array("nose-hoover"),
+            "positions": self.positions.copy(),
+            "momenta": self.momenta.copy(),
+            "degrees_of_freedom": np.array(0 if self._dof is None else self._dof),
+        }
+
+    def load_restart_state(self, saved: dict[str, np.ndarray]) -> None:
+        """Continue the saved chain; it must have the same length as this one."""
+        check_restart_kind(saved, "nose-hoover")
+        positions = np.asarray(saved["positions"], dtype=float)
+        if positions.shape != (self.chain_length,):
+            raise ValueError(
+                f"the restart file holds a Nose-Hoover chain of {positions.size}, not of {self.chain_length}"
+            )
+        self.positions = positions.copy()
+        self.momenta = np.asarray(saved["momenta"], dtype=float).copy()
+        dof = int(saved["degrees_of_freedom"])
+        if dof > 0:
+            self._setup(dof)  # so conserved_energy_term is right before the first step

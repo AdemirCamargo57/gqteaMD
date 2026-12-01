@@ -5,6 +5,14 @@ spirit: before 1.0, a minor version may change the input or the results.
 
 ## Unreleased
 
+### Added
+- Restart files store the thermostat's state: the Nose-Hoover chain's positions and momenta, or
+  the heat the Bussi thermostat exchanged and its random-number stream. A run resumed from
+  `RESTART` with the same thermostat now continues the interrupted run exactly (the same
+  trajectory and `conserved_eV` as a run that was never stopped) instead of restarting the
+  thermostat. With another thermostat or chain length, an older `RESTART`, or a `GEOMETRY` from a
+  later step than `RESTART`, the thermostat starts fresh as before, and the run prints a note.
+
 ## 0.11.0 — 2026-11-30
 
 Ensembles of runs, a Nose-Hoover chain thermostat with a logged conserved energy, and analytic (7x faster) UFF forces.

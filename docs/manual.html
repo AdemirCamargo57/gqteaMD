@@ -580,6 +580,8 @@ from <code>GEOMETRY</code>, and read potential and total energy from <code>RESTA
 <li>total energy</li>
 <li>step number</li>
 <li>simulation time</li>
+<li>with a thermostat, its state: the Nose-Hoover chain's positions and momenta,
+or the heat the Bussi thermostat exchanged and its random-number stream</li>
 </ul>
 <p>When a run is resumed, <code>steps</code> in <code>[dynamics]</code> means the number of additional
 steps to run after loading the restart state.</p>
@@ -645,9 +647,14 @@ started with zero center-of-mass momentum keeps it, and bond constraints stay
 satisfied.</li>
 <li>The reported temperature uses <code>3N - 3</code> degrees of freedom (minus one per bond
 constraint, see below), the same convention used to define the thermostat target.</li>
-<li>A run resumed from a restart file starts the Nose-Hoover chain from rest and
-reseeds the Bussi noise: the thermostat state is not stored in <code>RESTART</code> yet,
-so <code>conserved_eV</code> starts again from the resumed state.</li>
+<li><code>RESTART</code> stores the thermostat's state, so a run resumed from it with the
+same thermostat continues the interrupted run exactly: the same trajectory and
+the same <code>conserved_eV</code> as a run that was never stopped (the saved Bussi
+random-number stream replaces <code>seed</code>). The thermostat starts fresh instead,
+with a note on the terminal, when the resumed run uses another thermostat or
+another chain length, when <code>RESTART</code> was written without a thermostat or by
+gqteaMD before 0.12, or when <code>resume_from_GEOMETRY</code> resumes from a later step
+than the one <code>RESTART</code> was written at (write <code>RESTART</code> every step, <code>interval = 1</code>, to avoid that). Then <code>conserved_eV</code> starts again from the resumed state.</li>
 </ul>
 <p>Direct XYZ runs enable the same thermostats with command-line flags:</p>
 <pre><code class="language-bash">gqteaMD run water.xyz --time-fs 1000 --dt-fs 0.5 --force-provider uff --temperature 300 --thermostat bussi --thermostat-tau-fs 100
@@ -1203,7 +1210,7 @@ resume_from_RESTART = true
 <pre><code class="language-bash">gqteaMD run your_input.toml
 </code></pre>
 <p>The simulation continues from the saved step, time, positions, velocities, and
-forces in <code>RESTART</code>.</p>
+forces in <code>RESTART</code>, and a thermostat continues from its saved state.</p>
 <p>To restart from the latest output snapshot instead, make sure <code>GEOMETRY</code> and
 <code>RESTART</code> are present from a previous TOML run and set:</p>
 <pre><code class="language-toml">[restart]
@@ -1324,7 +1331,6 @@ are case-sensitive: first letter upper case, second letter lower case.</p>
 <ul>
 <li>Barostats.</li>
 <li>Thermostats other than Bussi (CSVR) and Nose-Hoover chains, such as Langevin.</li>
-<li>Thermostat state in restart files (a resumed run restarts the thermostat).</li>
 <li>Classical dihedral and Coulomb force-field terms.</li>
 <li>Constraints other than fixed bond lengths (angles, rigid groups); bond
 constraints are available (<code>[constraints]</code>).</li>

@@ -221,5 +221,5 @@ class Simulation:
             return
         target = Path(restart_path)
         temporary = target.with_name(f"{target.name}.tmp")
-        write_restart(temporary, self.system, self.state)
+        write_restart(temporary, self.system, self.state, thermostat=self.thermostat)
         temporary.replace(target)

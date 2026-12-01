@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 214 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 224 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -112,8 +112,12 @@ then outputs/restarts are written.
   Tools reading the log must go by header name or tolerate the extra column.
 - `[dynamics] temperature_K` does not generate velocities when explicit velocities
   are supplied or when resuming from a restart file. A configured thermostat still
-  applies on resume (`_build_thermostat` runs for every TOML run), but its state (NHC
-  chain, Bussi RNG) is not in RESTART, so it restarts from rest.
+  applies on resume (`_build_thermostat` runs for every TOML run), and `_restore_thermostat`
+  loads its state (NHC chain, Bussi heat and RNG) from the `thermostat_*` arrays of RESTART
+  (`restart_state` / `load_restart_state`), so a resumed run matches the uninterrupted one
+  bit for bit (`tests/test_thermostat_restart.py`). It starts fresh, with a note on stderr, for
+  another kind or chain length, an old RESTART, or a GEOMETRY at a different step than RESTART.
+  A new thermostat must implement both methods, or `write_restart` fails.
 - xTB (both paths) and Gaussian see an **isolated molecule** with unwrapped
   coordinates; the MD box is never passed as a periodic cell (xtb-python cannot
   do periodic GFN2-xTB or GFN-FF).

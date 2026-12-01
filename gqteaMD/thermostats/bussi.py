@@ -8,12 +8,14 @@ evolves toward the canonical target while sampling the correct NVT fluctuations.
 
 from __future__ import annotations
 
+import json
 import math
 
 import numpy as np
 
 from gqteaMD.core.state import State, System
 from gqteaMD.core.units import BOLTZMANN_EV_PER_K
+from gqteaMD.thermostats.base import check_restart_kind
 
 
 class BussiThermostat:
@@ -42,6 +44,24 @@ class BussiThermostat:
     def conserved_energy_term(self) -> float:
         """The energy taken from the system so far: K + V + this stays constant (Bussi's effective energy)."""
         return self.heat_eV
+
+    def restart_state(self) -> dict[str, np.ndarray]:
+        """The heat exchanged so far and the random-number generator's state.
+
+        The generator state holds 128-bit integers, which an npz file cannot store without pickle,
+        so it is saved as JSON text.
+        """
+        return {
+            "kind": np.array("bussi"),
+            "heat_eV": np.array(self.heat_eV),
+            "rng": np.array(json.dumps(self._rng.bit_generator.state)),
+        }
+
+    def load_restart_state(self, saved: dict[str, np.ndarray]) -> None:
+        """Continue the heat sum and the random-number stream (the saved stream replaces the seed)."""
+        check_restart_kind(saved, "bussi")
+        self.heat_eV = float(saved["heat_eV"])
+        self._rng.bit_generator.state = json.loads(str(saved["rng"]))
 
     def apply(self, system: System, state: State) -> State:
         """Rescale velocities toward the canonical target temperature."""
