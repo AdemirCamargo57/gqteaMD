@@ -9,6 +9,7 @@ import numpy as np
 
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceResult
+from gqteaMD.forces.classical_types import ClassicalTypeTables  # noqa: F401 (re-exported)
 from gqteaMD.forces.geometry import harmonic_angles, harmonic_bonds
 from gqteaMD.forces.neighbors import VerletList
 from gqteaMD.forces.nonbonded import (
@@ -69,29 +70,6 @@ class LennardJonesType:
 
     epsilon_ev: float
     sigma_angstrom: float
-
-
-@dataclass(frozen=True)
-class ClassicalTypeTables:
-    """Bond and angle parameters by atom type.
-
-    ``bond_types`` maps a type pair to (k in eV/A^2, r0 in A); ``angle_types`` maps a type triple
-    (center in the middle) to (k in eV/rad^2, theta0 in rad), or is None for no angle term. A key
-    may be given in either direction.
-    """
-
-    bond_types: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)
-    angle_types: dict[tuple[str, str, str], tuple[float, float]] | None = None
-
-    def bond(self, type_a: str, type_b: str) -> tuple[float, float] | None:
-        """The (k, r0) of a bond between two types, or None."""
-        return self.bond_types.get((type_a, type_b), self.bond_types.get((type_b, type_a)))
-
-    def angle(self, type_a: str, type_b: str, type_c: str) -> tuple[float, float] | None:
-        """The (k, theta0) of an angle a-b-c, b the center, or None."""
-        if self.angle_types is None:
-            return None
-        return self.angle_types.get((type_a, type_b, type_c), self.angle_types.get((type_c, type_b, type_a)))
 
 
 class ClassicalForceProvider:
