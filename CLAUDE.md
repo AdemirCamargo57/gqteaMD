@@ -139,7 +139,9 @@ metadata, so reinstall after changing it). Every release gets a `CHANGELOG.md` e
 PASS on the merge commit. After the release, `main` moves to the next `X.Y.Z.dev0` with an
 empty `## Unreleased` CHANGELOG section (after 0.10.0: `0.11.0.dev0`). The full checklist is
 in docs/development.md, "Making a release".
-`gh` is not installed: the owner creates the GitHub Release on github.com.
+`gh` is installed in WSL (`tools` conda env, linked in `~/.local/bin`) and logged in as
+AdemirCamargo57 (repo scope), so step 6 can run `gh release create` from WSL; still ask the
+owner before publishing a release. Git pushes stay with Windows Git.
 
 ## Website
 

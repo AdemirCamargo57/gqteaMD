@@ -97,16 +97,37 @@ re-measure them when the code they describe changes.
    `environment.lock.txt`, and reruns the website's ethanol example, which must reproduce the
    numbers of the website's energy figure. Output under `~/release_check/X.Y.Z/`.
 5. `git tag -a vX.Y.Z -m "gqteaMD X.Y.Z"` on that commit; push the tag.
-6. On github.com, create the release from the tag: the CHANGELOG entry as text, and as assets
-   only `~/release_check/X.Y.Z/dist/gqteamd-X.Y.Z-py3-none-any.whl` and `environment.lock.txt`.
-   The website's download button then points at it by itself (`docs/app.js`). To paste the
-   notes, extract the entry from the tag:
-   `git show vX.Y.Z:CHANGELOG.md | awk '/^## X.Y.Z/{on=1; next} /^## /{if(on) exit} on'`.
+6. Create the GitHub Release from the tag, with the CHANGELOG entry as text and as assets only
+   the wheel and `environment.lock.txt`. In WSL, with the GitHub CLI (see below):
+   ```bash
+   V=X.Y.Z
+   git show v$V:CHANGELOG.md | awk "/^## $V/{on=1; next} /^## /{if(on) exit} on" > ~/release_check/$V/release_notes.md
+   git show v$V:environment.lock.txt > ~/release_check/$V/environment.lock.txt
+   gh release create v$V --repo AdemirCamargo57/gqteaMD --title "gqteaMD $V" \
+       --notes-file ~/release_check/$V/release_notes.md --verify-tag --latest \
+       ~/release_check/$V/dist/gqteamd-$V-py3-none-any.whl ~/release_check/$V/environment.lock.txt
+   ```
+   (Or create it by hand on github.com with the same title, text and two files.) Then check it:
+   `gh release view v$V --repo AdemirCamargo57/gqteaMD`. The website's download button points
+   at the new release by itself (`docs/app.js`).
 7. On `main`, set `version` to the next development version (for example `0.10.0.dev0` after
    0.9.0), add an empty `## Unreleased` section to the top of `CHANGELOG.md`, run
    `pip install -e . --no-deps`, and commit (`build: start X.Y.Z.dev0 after release ...`).
    Installs from `main` then report a development version and cannot be mistaken for the
    release. The next release starts from step 1 by turning `Unreleased` into its entry.
+
+## GitHub CLI
+`gh` (from conda-forge) lives in WSL in its own conda environment, `tools`, linked into
+`~/.local/bin` so it is on `PATH` without activating anything; it is deliberately not in
+`gqteamd-dev`, so it never ends up in `environment.lock.txt`:
+```bash
+conda create -n tools -c conda-forge gh
+ln -sf ~/miniforge3/envs/tools/bin/gh ~/.local/bin/gh
+gh auth login      # once: GitHub.com, HTTPS, no Git credentials, web browser + device code
+```
+It creates releases (step 6 above) and reads CI results, for example
+`gh run list --repo AdemirCamargo57/gqteaMD --limit 3` or `gh run watch <id>`. Pushing stays
+with Windows Git.
 
 ## Wheel for students
 ```bash
