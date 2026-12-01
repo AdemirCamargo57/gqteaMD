@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from itertools import combinations
 from math import acos, atan2, cos, log, radians, sin, sqrt
 
 import numpy as np
@@ -13,16 +12,25 @@ from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.neighbors import VerletList
-from gqteaMD.forces.pair_kernels import (
-    coulomb_dsf,
-    coulomb_plain,
-    lj_tail_correction,
-    pair_displacements,
-    reduce_pairs,
-    uff_lennard_jones,
+from gqteaMD.forces.nonbonded import (
+    COULOMB_METHODS,
+    NONBONDED_EXCLUSION_POLICIES,
+    NonbondedPairs,
+    coulomb_energy,
+    pair_keys,
+    select_pairs,
+)
+from gqteaMD.forces.pair_kernels import lj_tail_correction, reduce_pairs, uff_lennard_jones
+from gqteaMD.forces.topology import (
+    detect_bonds,
+    generate_angles,
+    generate_inversions,
+    generate_torsions,
+    neighbors_by_atom as _neighbors_by_atom,
+    normalize_pair as _normalize_pair,
+    validate_atom_index as _validate_atom_index,
 )
 from gqteaMD.forces.uff_parameters import (
-    COVALENT_RADII,
     KCAL_PER_MOL_TO_EV,
     UFFAtomParameters,
     get_uff_parameters,
@@ -31,9 +39,7 @@ from gqteaMD.forces.uff_parameters import (
 
 UFF_BOND_ORDER_SCALE = 0.1332
 MINIMUM_SIN_ANGLE = 1.0e-8
-NONBONDED_EXCLUSION_POLICIES = {"none", "exclude_12", "exclude_12_13"}
 LJ_CUTOFF_MODES = {"plain", "shift"}
-COULOMB_METHODS = {"plain", "dsf"}
 
 
 @dataclass(frozen=True)
@@ -53,16 +59,7 @@ class UFFTopology:
     one_four_pairs: frozenset[tuple[int, int]] = field(default_factory=frozenset)
 
 
-@dataclass(frozen=True)
-class _NonbondedPairs:
-    """Pairs within the cutoff that count for LJ or Coulomb: indices (i < j), minimum-image
-    d = r_i - r_j, and the scale of each pair for each term (0 where that term skips it)."""
-
-    i: np.ndarray
-    j: np.ndarray
-    d: np.ndarray
-    lj_scale: np.ndarray
-    coulomb_scale: np.ndarray
+_NonbondedPairs = NonbondedPairs
 
 
 class UFFForceProvider:
@@ -478,55 +475,42 @@ class UFFForceProvider:
             raise ValueError("UFF electrostatics requires per-atom charges")
         if pairs is None:
             pairs = self._nonbonded_pairs(system, state)
-        use = pairs.coulomb_scale != 0.0
-        i, j, d, scale = pairs.i[use], pairs.j[use], pairs.d[use], pairs.coulomb_scale[use]
-        charges = np.asarray(self._topology.charges, dtype=float)
-        charge_products = scale * charges[i] * charges[j]
-        if self.coulomb == "dsf":
-            assert self.cutoff_angstrom is not None  # checked in the constructor
-            pair_energy, pair_force = coulomb_dsf(d, charge_products, self.dsf_alpha_per_angstrom, self.cutoff_angstrom)
-        else:
-            pair_energy, pair_force = coulomb_plain(d, charge_products)
-        energy, pair_forces, pair_virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
+        energy, pair_forces, pair_virial = coulomb_energy(
+            system.natoms,
+            pairs,
+            np.asarray(self._topology.charges, dtype=float),
+            self.coulomb,
+            self.dsf_alpha_per_angstrom,
+            self.cutoff_angstrom,
+        )
         forces += pair_forces
         if virial is not None:
             virial += pair_virial
         return float(energy)
 
-    def _nonbonded_pairs(self, system: System, state: State) -> _NonbondedPairs:
+    def _nonbonded_pairs(self, system: System, state: State) -> NonbondedPairs:
         """The pairs that count for LJ or Coulomb within the cutoff, with both scales.
 
-        Built once per force call and shared by both terms. A pair that neither term counts is
-        dropped before the zero-distance check; a coincident pair that LJ counts names LJ in the
-        error, else Coulomb (the order in which the two terms used to be computed).
+        Built once per force call and shared by both terms (see ``select_pairs``).
         """
         if self._neighbor_list is not None:
             i, j = self._neighbor_list.pairs(system.cell, state.positions)
         else:
             i, j = np.triu_indices(system.natoms, k=1)
         tables = self._nonbonded_tables(system.natoms)
-        keys = i.astype(np.int64) * system.natoms + j
-        excluded = np.isin(keys, tables["excluded_keys"])
-        one_four = np.isin(keys, tables["one_four_keys"])
-
-        def scales(one_four_scale: float) -> np.ndarray:
-            return np.where(excluded, 0.0, np.where(one_four, one_four_scale, 1.0))
-
-        lj_scale = scales(self.lj_14_scale)
-        coulomb_scale = scales(self.electrostatic_14_scale) if self.electrostatics else np.zeros(i.size)
-        keep = (lj_scale != 0.0) | (coulomb_scale != 0.0)
-        i, j, lj_scale, coulomb_scale = i[keep], j[keep], lj_scale[keep], coulomb_scale[keep]
-        d = pair_displacements(system.cell, state.positions, i, j)
-        distance2 = np.einsum("pk,pk->p", d, d)
-        coincident = distance2 == 0.0
-        if np.any(coincident & (lj_scale != 0.0)):
-            raise ValueError("UFF Lennard-Jones pair has zero atom-atom distance")
-        if np.any(coincident & (coulomb_scale != 0.0)):
-            raise ValueError("UFF Coulomb pair has zero atom-atom distance")
-        if self.cutoff_angstrom is not None:
-            inside = distance2 <= self.cutoff_angstrom**2
-            i, j, d, lj_scale, coulomb_scale = i[inside], j[inside], d[inside], lj_scale[inside], coulomb_scale[inside]
-        return _NonbondedPairs(i, j, d, lj_scale, coulomb_scale)
+        return select_pairs(
+            system.cell,
+            state.positions,
+            i,
+            j,
+            excluded_keys=tables["excluded_keys"],
+            one_four_keys=tables["one_four_keys"],
+            lj_14_scale=self.lj_14_scale,
+            coulomb_14_scale=self.electrostatic_14_scale,
+            electrostatics=self.electrostatics,
+            cutoff=self.cutoff_angstrom,
+            label="UFF",
+        )
 
     def _nonbonded_tables(self, natoms: int) -> dict[str, np.ndarray]:
         """Per-atom LJ parameters and the excluded / 1-4 pair keys (i * N + j), built once."""
@@ -539,15 +523,12 @@ class UFFForceProvider:
             if self.nonbonded_exclusions == "exclude_12_13":
                 excluded |= set(topology.angle_pairs)
 
-            def keys(pairs) -> np.ndarray:
-                return np.array(sorted(a * natoms + b for a, b in pairs), dtype=np.int64)
-
             params = [_params(atom_type) for atom_type in topology.atom_types]
             self._pair_tables = {
                 "x1": np.array([p.x1 for p in params]),
                 "d1": np.array([p.d1_kcal_per_mol for p in params]),
-                "excluded_keys": keys(excluded),
-                "one_four_keys": keys(topology.one_four_pairs),
+                "excluded_keys": pair_keys(excluded, natoms),
+                "one_four_keys": pair_keys(topology.one_four_pairs, natoms),
             }
         return self._pair_tables
 
@@ -631,23 +612,6 @@ def build_uff_topology(
     return topology
 
 
-def detect_bonds(system: System, state: State, bond_detection_scale: float = 1.2) -> list[tuple[int, int]]:
-    """Detect covalent bonds from element radii and current distances."""
-    bonds: list[tuple[int, int]] = []
-    for atom_i, atom_j in combinations(range(system.natoms), 2):
-        symbol_i = system.symbols[atom_i]
-        symbol_j = system.symbols[atom_j]
-        if symbol_i not in COVALENT_RADII or symbol_j not in COVALENT_RADII:
-            raise ValueError(f"UFF has no bond-detection radius for {symbol_i}-{symbol_j}")
-
-        displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
-        distance = float(np.linalg.norm(displacement))
-        threshold = bond_detection_scale * (COVALENT_RADII[symbol_i] + COVALENT_RADII[symbol_j])
-        if 0.1 < distance <= threshold:
-            bonds.append((atom_i, atom_j))
-    return bonds
-
-
 def assign_uff_atom_types(symbols: list[str], bonds: list[tuple[int, int]]) -> list[str]:
     """Assign UFF atom types from elements and local bond graph features."""
     neighbors = _neighbors_by_atom(len(symbols), bonds)
@@ -678,49 +642,6 @@ def assign_uff_atom_types(symbols: list[str], bonds: list[tuple[int, int]]) -> l
         else:
             raise ValueError(f"UFF atom typing is not implemented for element {symbol!r}")
     return atom_types
-
-
-def generate_angles(natoms: int, bonds: list[tuple[int, int]]) -> list[tuple[int, int, int]]:
-    """Generate all unique bonded angles from the bond graph."""
-    neighbors = _neighbors_by_atom(natoms, bonds)
-
-    angles: list[tuple[int, int, int]] = []
-    for center, center_neighbors in enumerate(neighbors):
-        for atom_i, atom_k in combinations(sorted(center_neighbors), 2):
-            angles.append((atom_i, center, atom_k))
-    return angles
-
-
-def generate_torsions(natoms: int, bonds: list[tuple[int, int]]) -> list[tuple[int, int, int, int]]:
-    """Generate unique torsions from the bond graph."""
-    neighbors = _neighbors_by_atom(natoms, bonds)
-    torsions: list[tuple[int, int, int, int]] = []
-    seen: set[tuple[int, int, int, int]] = set()
-    for atom_j, atom_k in sorted(_normalize_pair(atom_i, atom_j) for atom_i, atom_j in bonds):
-        for atom_i in sorted(neighbors[atom_j] - {atom_k}):
-            for atom_l in sorted(neighbors[atom_k] - {atom_j}):
-                if len({atom_i, atom_j, atom_k, atom_l}) != 4:
-                    continue
-                torsion = (atom_i, atom_j, atom_k, atom_l)
-                reverse = (atom_l, atom_k, atom_j, atom_i)
-                canonical = min(torsion, reverse)
-                if canonical in seen:
-                    continue
-                seen.add(canonical)
-                torsions.append(torsion)
-    return torsions
-
-
-def generate_inversions(natoms: int, bonds: list[tuple[int, int]]) -> list[tuple[int, int, int, int]]:
-    """Generate inversion centers as center-neighbor-neighbor-neighbor tuples."""
-    neighbors = _neighbors_by_atom(natoms, bonds)
-    inversions: list[tuple[int, int, int, int]] = []
-    for center, center_neighbors in enumerate(neighbors):
-        if len(center_neighbors) != 3:
-            continue
-        atom_i, atom_j, atom_k = sorted(center_neighbors)
-        inversions.append((center, atom_i, atom_j, atom_k))
-    return inversions
 
 
 def validate_uff_topology(natoms: int, topology: UFFTopology) -> None:
@@ -776,19 +697,6 @@ def validate_uff_topology(natoms: int, topology: UFFTopology) -> None:
             raise ValueError("UFF inversion atoms must be distinct")
         if any(_normalize_pair(center, atom) not in bonded_pairs for atom in (atom_i, atom_j, atom_k)):
             raise ValueError("UFF inversion neighbors must be bonded to the center atom")
-
-
-def _neighbors_by_atom(natoms: int, bonds: list[tuple[int, int]]) -> list[set[int]]:
-    """Return bonded-neighbor sets for each atom."""
-    neighbors = [set() for _ in range(natoms)]
-    for atom_i, atom_j in bonds:
-        _validate_atom_index(atom_i, natoms, "bond")
-        _validate_atom_index(atom_j, natoms, "bond")
-        if atom_i == atom_j:
-            raise ValueError("UFF bond cannot connect an atom to itself")
-        neighbors[atom_i].add(atom_j)
-        neighbors[atom_j].add(atom_i)
-    return neighbors
 
 
 def _assign_carbon_type(atom_index: int, symbols: list[str], neighbors: list[set[int]]) -> str:
@@ -851,17 +759,6 @@ def _bond_order_candidates(atom_type_i: str, atom_type_j: str) -> tuple[float, .
     if hybrid_i in {"sp", "sp2"} and hybrid_j in {"sp", "sp2"}:
         return (1.0, 1.5, 2.0)
     return (1.0,)
-
-
-def _normalize_pair(atom_i: int, atom_j: int) -> tuple[int, int]:
-    """Return a deterministic unordered atom pair."""
-    return (atom_i, atom_j) if atom_i <= atom_j else (atom_j, atom_i)
-
-
-def _validate_atom_index(atom: int, natoms: int, interaction: str) -> None:
-    """Validate an atom index used by a UFF topology interaction."""
-    if atom < 0 or atom >= natoms:
-        raise ValueError(f"UFF {interaction} atom index {atom} is out of range for {natoms} atoms")
 
 
 def _params(atom_type: str) -> UFFAtomParameters:

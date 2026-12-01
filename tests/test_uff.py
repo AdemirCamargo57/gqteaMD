@@ -644,13 +644,13 @@ def test_a_uff_pair_exactly_at_the_cutoff_counts(use_neighbor_list):
 
 def test_uff_builds_its_nonbonded_pairs_once_per_force_call(monkeypatch):
     """LJ and Coulomb share one pair search and one set of displacements."""
-    import gqteaMD.forces.uff as uff_module
+    import gqteaMD.forces.nonbonded as nonbonded_module
 
     system, state, charges = _ethanol_box()
     provider = UFFForceProvider(cutoff_angstrom=6.5, charges=charges)
     calls = []
-    original = uff_module.pair_displacements
-    monkeypatch.setattr(uff_module, "pair_displacements", lambda *a: calls.append(1) or original(*a))
+    original = nonbonded_module.pair_displacements
+    monkeypatch.setattr(nonbonded_module, "pair_displacements", lambda *a: calls.append(1) or original(*a))
     provider.compute(system, state)
     assert len(calls) == 1
 
