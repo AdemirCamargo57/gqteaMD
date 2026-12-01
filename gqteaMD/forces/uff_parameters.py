@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-
-KCAL_PER_MOL_TO_EV = 0.0433641153087705
+from gqteaMD.core.units import KCAL_PER_MOL_TO_EV  # noqa: F401  (re-exported)
 
 
 @dataclass(frozen=True)
