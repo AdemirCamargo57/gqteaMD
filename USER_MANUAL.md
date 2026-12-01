@@ -1198,7 +1198,7 @@ angles in degrees.
 | `nonbonded_exclusions` | `"exclude_12_13"` | Pairs left out of the nonbonded terms: `"none"`, `"exclude_12"` (bonded pairs) or `"exclude_12_13"` (also the two ends of every angle). |
 | `dihedral_types."A-B-C-D"` | none | Torsion parameters for a type quadruple, in either direction (`A-B-C-D` = `D-C-B-A`; giving both is an error). Give `terms = [{ k, n, phase }, ...]` (periodic, `k` in `energy_unit`, integer `n` from 1 to 6, `phase` in degrees) or `opls = [V1, V2, V3, V4]`, not both. A type may be `X`, which matches any type. Without the table there is no dihedral term. |
 | `improper_types."A-B-C-D"` | none | Improper parameters, `terms` only, with the same periodic form. See the improper ordering below. |
-| `missing_dihedrals` | `"error"` | What to do with a dihedral of the molecule that no `dihedral_types` key matches: `"error"` stops the run with a message naming the key and the atoms, `"zero"` gives it no energy. Needs `dihedral_types`. |
+| `missing_dihedrals` | `"error"` | What to do with a dihedral of the molecule that no `dihedral_types` key matches: `"error"` stops the run with a message naming the key and the atoms, `"zero"` gives it no energy (its 1-4 pair is still scaled by `lj_14_scale` and `electrostatic_14_scale`, because 1-4 pairs come from the bond graph, as in AMBER and OPLS). Needs `dihedral_types`. |
 | `lj_cutoff_mode` | `"plain"` | `"plain"` or `"shift"`; see below. |
 | `lj_14_scale` | `0.5` | Factor on the Lennard-Jones energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.5` too. |
 | `electrostatic_14_scale` | `0.5` | Factor on the Coulomb energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.8333` (1/1.2). |

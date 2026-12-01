@@ -316,3 +316,19 @@ def test_other_numbers_must_be_finite(key, value):
     config[key] = value
     with pytest.raises(ValueError, match="must be a finite number"):
         build_classical_provider(config, ETHANE_SYMBOLS)
+
+
+@pytest.mark.parametrize(
+    "table, key_a, key_b, params",
+    [
+        ("dihedral_types", "HC-CT-CT-HC", "HC -CT-CT-HC", {"opls": [0, 0, 0.3, 0]}),
+        ("improper_types", "X-X-C-O", "X-X -C-O", {"terms": [{"k": 1.0, "n": 2, "phase": 180.0}]}),
+        ("bond_types", "CT-CT", "CT -CT", {"k": 1.0, "r0": 1.5}),
+        ("angle_types", "HC-CT-HC", "HC-CT -HC", {"k": 1.0, "theta0": 108.0}),
+    ],
+)
+def test_keys_that_differ_only_in_spaces_are_refused(table, key_a, key_b, params):
+    config = _ethane_table()
+    config[table] = {key_a: dict(params), key_b: dict(params)}
+    with pytest.raises(ValueError, match=f'Classical {table} has both "{key_a}" and "{key_b}"'):
+        build_classical_provider(config, ETHANE_SYMBOLS)

@@ -6,10 +6,10 @@ from pathlib import Path
 import numpy as np
 
 from gqteaMD.core.masses import masses_for_symbols
+from gqteaMD.core.units import AMU_PER_ANGSTROM3_TO_G_PER_CM3
 
 SIDE = 5  # 5 x 5 x 5 = 125 ethanes
 DENSITY = 0.50  # g/cm^3 at the start
-AVOGADRO_PER_MOL_1E24 = 0.602214076  # N_A in 1e24 / mol: g/cm^3 -> amu/A^3
 MIN_DISTANCE = 2.0  # angstrom between atoms of different ethanes
 SYMBOLS = ["C", "C"] + ["H"] * 6
 MOLAR_MASS = float(sum(masses_for_symbols(SYMBOLS)))  # g/mol, about 30.069
@@ -111,7 +111,7 @@ ETHANE = np.array(
 def box_length() -> float:
     """Edge of the cubic box (angstrom, two decimals) holding SIDE^3 ethanes at DENSITY."""
     n = SIDE**3
-    return round((n * MOLAR_MASS / (DENSITY * AVOGADRO_PER_MOL_1E24)) ** (1.0 / 3.0), 2)
+    return round((n * MOLAR_MASS * AMU_PER_ANGSTROM3_TO_G_PER_CM3 / DENSITY) ** (1.0 / 3.0), 2)
 
 
 def place_ethanes(side: int, box: float, min_distance: float, seed: int) -> np.ndarray:

@@ -1128,7 +1128,7 @@ angles in degrees.</p>
 <tr>
 <td><code>missing_dihedrals</code></td>
 <td><code>&quot;error&quot;</code></td>
-<td>What to do with a dihedral of the molecule that no <code>dihedral_types</code> key matches: <code>&quot;error&quot;</code> stops the run with a message naming the key and the atoms, <code>&quot;zero&quot;</code> gives it no energy. Needs <code>dihedral_types</code>.</td>
+<td>What to do with a dihedral of the molecule that no <code>dihedral_types</code> key matches: <code>&quot;error&quot;</code> stops the run with a message naming the key and the atoms, <code>&quot;zero&quot;</code> gives it no energy (its 1-4 pair is still scaled by <code>lj_14_scale</code> and <code>electrostatic_14_scale</code>, because 1-4 pairs come from the bond graph, as in AMBER and OPLS). Needs <code>dihedral_types</code>.</td>
 </tr>
 <tr>
 <td><code>lj_cutoff_mode</code></td>

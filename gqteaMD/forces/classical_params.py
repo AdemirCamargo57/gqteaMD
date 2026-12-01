@@ -136,12 +136,23 @@ def _check_not_both_directions(table_name: str, seen: dict, names: tuple[str, ..
         )
 
 
+def _check_unique_key(table_name: str, seen_keys: dict, names: tuple[str, ...], key: str) -> None:
+    """Refuse two keys that differ only in spaces around the type names."""
+    if names in seen_keys:
+        raise ValueError(
+            f'Classical {table_name} has both "{seen_keys[names]}" and "{key}", the same types'
+        )
+    seen_keys[names] = key
+
+
 def _bond_types(provider_config: dict, energy_scale: float) -> dict[tuple[str, str], tuple[float, float]]:
     """Read ``bond_types."A-B"`` as (k in eV/A^2, r0 in A)."""
     table: dict[tuple[str, str], tuple[float, float]] = {}
+    seen_keys: dict = {}
     for key, params in _table(provider_config.get("bond_types", {}), "bond_types").items():
         params = _table(params, f'bond_types."{key}"')
         names = _type_names("bond_types", key, 2)
+        _check_unique_key("bond_types", seen_keys, names, key)
         _check_not_both_directions("bond_types", table, names)
         what = f'Classical bond_types."{key}"'
         k = _pick(params, "k", "k_ev_per_angstrom2", what, energy_scale)
@@ -159,9 +170,11 @@ def _angle_types(
     if "angle_types" not in provider_config:
         return None
     table: dict[tuple[str, str, str], tuple[float, float]] = {}
+    seen_keys: dict = {}
     for key, params in _table(provider_config["angle_types"], "angle_types").items():
         params = _table(params, f'angle_types."{key}"')
         names = _type_names("angle_types", key, 3)
+        _check_unique_key("angle_types", seen_keys, names, key)
         _check_not_both_directions("angle_types", table, names)
         if "k" not in params or "theta0" not in params:
             raise ValueError(f'Classical angle_types."{key}" needs k and theta0')
@@ -218,9 +231,11 @@ def _torsion_types(
     if table_name not in provider_config:
         return None
     table: dict[tuple[str, str, str, str], tuple[tuple[float, int, float], ...]] = {}
+    seen_keys: dict = {}
     for key, params in _table(provider_config[table_name], table_name).items():
         params = _table(params, f'{table_name}."{key}"')
         names = _type_names(table_name, key, 4)
+        _check_unique_key(table_name, seen_keys, names, key)
         if allow_opls:
             _check_not_both_directions(table_name, table, names)
         table[names] = _torsion_terms(params, table_name, key, energy_scale, allow_opls)

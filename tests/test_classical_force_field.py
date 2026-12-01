@@ -6,6 +6,7 @@ import pytest
 from gqteaMD.core.cell import Cell
 from gqteaMD.core.constraints import Rattle
 from gqteaMD.core.state import State, System
+from gqteaMD.core.units import AMU_PER_ANGSTROM3_TO_G_PER_CM3, KCAL_PER_MOL_TO_EV
 from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicAngle, HarmonicBond, LennardJonesType
 
 WATER = np.array([[0.0, 0.0, 0.0], [0.9572, 0.0, 0.0], [-0.2399872, 0.92662721, 0.0]])
@@ -587,7 +588,7 @@ def test_shift_options_are_checked():
 
 from gqteaMD.forces.classical_types import ClassicalTypeTables as _Tables  # noqa: E402
 
-KCAL = 0.0433641153087705  # only to build expected values; the code takes units from core/units.py
+KCAL = KCAL_PER_MOL_TO_EV  # only to build expected values (kcal/mol -> eV)
 ETHANE = np.array([
     [0.0, 0.0, 0.7645], [0.0, 0.0, -0.7645],
     *[[1.01963 * np.cos(np.radians(a)), 1.01963 * np.sin(np.radians(a)), 1.1498] for a in (0, 120, 240)],
@@ -726,7 +727,7 @@ def test_a_periodic_ethane_box_conserves_energy_with_the_shifted_lj():
     n_side = 3
     symbols_one = ["C", "C"] + ["H"] * 6
     n = n_side**3
-    box = round((n * sum(masses_for_symbols(symbols_one)) / (0.50 * 0.602214076)) ** (1.0 / 3.0), 2)
+    box = round((n * sum(masses_for_symbols(symbols_one)) * AMU_PER_ANGSTROM3_TO_G_PER_CM3 / 0.50) ** (1.0 / 3.0), 2)
     spacing = box / n_side
     # the placement loop below is shared with tools/make_ethane_box.py (place_ethanes)
     rng = np.random.default_rng(7)
@@ -786,3 +787,54 @@ def test_a_periodic_ethane_box_conserves_energy_with_the_shifted_lj():
     slope = float(np.polyfit(times_ps, totals, 1)[0])
     assert totals.max() - totals.min() < ETHANE_NVE_RANGE_LIMIT_EV
     assert abs(slope) < ETHANE_NVE_SLOPE_LIMIT_EV_PER_PS
+
+
+def test_shifted_lj_with_a_1_4_scale_moves_only_the_energy_by_the_scaled_shift():
+    """Two ethanes (1-4 H-H pairs at scale 0.5, intermolecular pairs at 1, 1-2/1-3 excluded), shift vs plain."""
+    from gqteaMD.forces.pair_kernels import lennard_jones_12_6
+
+    cutoff, scale, eps, sigma = 12.0, 0.5, 0.0123, 2.9
+    first = ETHANE + 10.0
+    positions = np.vstack([first, first + [6.0, 0.7, 0.4]])
+    system = System(["C", "C"] + ["H"] * 6 + ["C", "C"] + ["H"] * 6, np.array(([12.011] * 2 + [1.008] * 6) * 2),
+                    Cell(30.0, 30.0, 30.0))
+    state = _state(positions)
+    tables = _Tables(bond_types={("CT", "CT"): (1.0, 1.529), ("CT", "HC"): (1.0, 1.09)})
+    lj = {"CT": LennardJonesType(eps, sigma), "HC": LennardJonesType(eps, sigma)}
+
+    def make(mode):
+        return ClassicalForceProvider(ETHANE_TYPES * 2, [], lj, detect_bonds=True, type_tables=tables,
+                                      nonbonded_exclusions="exclude_12_13", lj_14_scale=scale,
+                                      cutoff_angstrom=cutoff, lj_cutoff_mode=mode)
+
+    plain, shifted = make("plain").compute(system, state), make("shift").compute(system, state)
+    np.testing.assert_allclose(shifted.forces, plain.forces, rtol=0.0, atol=1e-12)
+    np.testing.assert_allclose(shifted.virial, plain.virial, rtol=0.0, atol=1e-12)
+
+    u_rc = lennard_jones_12_6(np.array([[cutoff, 0.0, 0.0]]), np.array([eps]), np.array([sigma]))[0][0]
+    expected_pairs = 0.0
+    n_14 = 0
+    for i in range(16):
+        for j in range(i + 1, 16):
+            if np.linalg.norm(positions[i] - positions[j]) >= cutoff:
+                continue
+            if i // 8 != j // 8:
+                expected_pairs += 1.0
+            elif {i % 8, j % 8} <= set(range(2, 8)) and (i % 8 - 2) // 3 != (j % 8 - 2) // 3:
+                expected_pairs += scale  # H on one carbon, H on the other: a 1-4 pair
+                n_14 += 1
+    assert n_14 == 18 and expected_pairs > n_14 * scale  # both kinds of pair are present
+    difference = shifted.metadata["lennard_jones_energy"] - plain.metadata["lennard_jones_energy"]
+    assert difference == pytest.approx(-expected_pairs * u_rc, rel=1e-10)
+
+
+def test_force_field_virial_with_an_improper_across_the_box_face_matches_the_box_strain():
+    from virial_checks import strain_virial_diagonal
+
+    provider, system, state = _formaldehyde(lift=0.3)
+    state = state.with_updates(positions=(state.positions + [19.6, 0.0, 0.0]) % 30.0)  # C past x = 30, H atoms not
+    result = provider.compute(system, state)
+    assert result.metadata["improper_count"] == 1 and result.metadata["improper_energy"] > 1e-3
+    assert state.positions[:, 0].min() < 1.0 < 29.0 < state.positions[:, 0].max()  # the molecule is split
+    np.testing.assert_allclose(np.diag(result.virial), strain_virial_diagonal(provider, system, state),
+                               rtol=1e-6, atol=1e-9)

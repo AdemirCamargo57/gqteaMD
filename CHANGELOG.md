@@ -78,7 +78,8 @@ spirit: before 1.0, a minor version may change the input or the results.
   `energy_unit` or `combining_rule` prints a note on stderr that it runs in the old mode (1-2
   exclusions only, no 1-4 scaling); tables with only the old keys print nothing.
 - UFF's dihedral gradient now uses the shared vectorized form (`forces/geometry.py`, also used by
-  the classical torsions), and angles use the atan2 form; UFF results are unchanged.
+  the classical torsions); UFF results are unchanged. The classical harmonic angles now use the
+  atan2 form, which is more precise near 180 degrees.
 - The classical provider refuses non-finite parameter values (`nan`, `inf`), and in force-field
   mode a bond listed twice is an error (legacy tables still accept it).
 - The molecular NPT examples (TIP3P, UFF water box, ethane) use the Langevin thermostat: a global
