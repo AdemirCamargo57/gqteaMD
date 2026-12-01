@@ -165,3 +165,62 @@ def test_the_barostat_needs_a_virial_and_a_periodic_cell():
     slab = replace(system, cell=Cell(11.44, 11.44, 11.44, periodic=(True, True, False)))
     with pytest.raises(ValueError, match="periodic along x, y and z"):
         _barostat().apply(slab, state, provider)
+
+
+def _run_npt(tmp_path, steps=10, barostat=None):
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+    from gqteaMD.simulation.engine import Simulation
+    from gqteaMD.thermostats.langevin import LangevinThermostat
+
+    system, state, provider = _argon(step=0)
+    simulation = Simulation(system, state, VelocityVerletIntegrator(5.0), provider,
+                            thermostat=LangevinThermostat(90.0, 100.0, 5.0, seed=1), barostat=barostat)
+    simulation.run(steps, trajectory_path=tmp_path / "traj.xyz", log_path=tmp_path / "md.log",
+                   geometry_path=tmp_path / "GEOMETRY", restart_path=tmp_path / "RESTART", restart_interval=steps)
+    return simulation
+
+
+def _comments(path, natoms):
+    lines = path.read_text().splitlines()
+    return [lines[i] for i in range(1, len(lines), natoms + 2)]
+
+
+def test_an_npt_run_logs_the_box_and_writes_it_everywhere(tmp_path):
+    from gqteaMD.io.restart import read_barostat_state, read_restart
+
+    simulation = _run_npt(tmp_path, barostat=_barostat(interval=2, pressure_bar=500.0))
+    lines = (tmp_path / "md.log").read_text().splitlines()
+    header = lines[0].split()
+    assert header[-4:] == ["volume_A3", "pressure_bar", "density_g_cm3", "conserved_eV"]
+    volumes = [float(line.split()[header.index("volume_A3")]) for line in lines[1:]]
+    assert len(set(volumes)) > 1
+    a, b, c = simulation.system.cell.lengths
+    assert volumes[-1] == pytest.approx(a * b * c, rel=1e-8)
+    last = _comments(tmp_path / "traj.xyz", simulation.system.natoms)[-1]
+    assert f'Lattice="{a:.8f} 0.0 0.0 0.0 {b:.8f} 0.0 0.0 0.0 {c:.8f}"' in last
+    assert f"cell={a:.8f},{b:.8f},{c:.8f}" in (tmp_path / "GEOMETRY").read_text().splitlines()[1]
+    assert str(read_barostat_state(tmp_path / "RESTART")["kind"]) == "c-rescale"
+    np.testing.assert_allclose(read_restart(tmp_path / "RESTART")[0].cell.lengths, simulation.system.cell.lengths)
+
+
+def test_without_a_barostat_frames_have_no_lattice_and_geometry_has_the_cell(tmp_path):
+    from gqteaMD.io.restart import read_barostat_state
+
+    simulation = _run_npt(tmp_path, steps=4)
+    assert all("Lattice=" not in comment for comment in _comments(tmp_path / "traj.xyz", simulation.system.natoms))
+    assert "cell=11.44000000,11.44000000,11.44000000" in (tmp_path / "GEOMETRY").read_text().splitlines()[1]
+    assert read_barostat_state(tmp_path / "RESTART") is None
+    assert (tmp_path / "md.log").read_text().splitlines()[0].split()[-1] == "conserved_eV"
+    assert "volume_A3" not in (tmp_path / "md.log").read_text().splitlines()[0]
+
+
+def test_the_logged_conserved_energy_includes_the_barostat(tmp_path):
+    """conserved_eV = total_eV + thermostat term + P_0 V + barostat heat."""
+    barostat = _barostat(interval=2, pressure_bar=500.0)
+    simulation = _run_npt(tmp_path, barostat=barostat)
+    lines = (tmp_path / "md.log").read_text().splitlines()
+    header = lines[0].split()
+    last = [float(v) for v in lines[-1].split()]
+    expected = (last[header.index("total_eV")] + simulation.thermostat.conserved_energy_term()
+                + barostat.conserved_energy_term(simulation.system))
+    assert last[header.index("conserved_eV")] == pytest.approx(expected, abs=2e-8)

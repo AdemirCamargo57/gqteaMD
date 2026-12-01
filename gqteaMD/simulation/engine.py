@@ -7,6 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
+from gqteaMD.barostats.base import Barostat
 from gqteaMD.core.pressure import PressureCalculator, density_g_cm3, require_virial
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceProvider
@@ -27,9 +28,11 @@ class Simulation:
         force_provider: ForceProvider,
         thermostat: Thermostat | None = None,
         log_pressure: bool = False,
+        barostat: Barostat | None = None,
     ):
         """Store the objects that define one MD simulation."""
-        self.log_pressure = bool(log_pressure)
+        self.barostat = barostat
+        self.log_pressure = bool(log_pressure) or barostat is not None
         self._pressure: PressureCalculator | None = None
         self.system = system
         self.state = state
@@ -77,7 +80,7 @@ class Simulation:
         if restart_interval is not None and restart_interval <= 0:
             raise ValueError("Restart interval must be positive")
         if self.log_pressure:
-            require_virial(self.force_provider, "[output] log_pressure")
+            require_virial(self.force_provider, "[output] log_pressure" if self.barostat is None else "The barostat")
         calculation_time_s = 0.0
         if self.state.energy is None or (self.log_pressure and self.state.virial is None):
             calculation_started = perf_counter()
@@ -102,6 +105,8 @@ class Simulation:
             self.state = self.integrator.step(self.system, self.state, self.force_provider)
             if self.thermostat is not None:
                 self.state = self.thermostat.apply(self.system, self.state)
+            if self.barostat is not None:
+                self.system, self.state = self.barostat.apply(self.system, self.state, self.force_provider)
             calculation_time_s = perf_counter() - calculation_started
             if geometry_path is not None:
                 self._write_geometry(geometry_path)
@@ -131,6 +136,9 @@ class Simulation:
         else:
             positions = self.state.unwrapped_positions(self.system.cell)
         comment = f"step={self.state.step} time_fs={self.state.time_fs:.8f} energy_eV={self.state.energy}"
+        if self.barostat is not None:
+            a, b, c = self.system.cell.lengths
+            comment += f' Lattice="{a:.8f} 0.0 0.0 0.0 {b:.8f} 0.0 0.0 0.0 {c:.8f}"'
         append_xyz_frame(
             trajectory_path,
             self.system.symbols,
@@ -152,7 +160,11 @@ class Simulation:
     def _write_geometry(self, geometry_path: str | Path) -> None:
         """Write the latest restartable positions, velocities, and forces."""
         positions = self.state.unwrapped_positions(self.system.cell)
-        comment = f"step={self.state.step} time_fs={self.state.time_fs:.8f} units=angstrom,angstrom/fs,eV/angstrom"
+        a, b, c = self.system.cell.lengths
+        comment = (
+            f"step={self.state.step} time_fs={self.state.time_fs:.8f} cell={a:.8f},{b:.8f},{c:.8f}"
+            " units=angstrom,angstrom/fs,eV/angstrom"
+        )
         write_xyz_frame(
             geometry_path,
             self.system.symbols,
@@ -200,7 +212,7 @@ class Simulation:
 
     def _logs_conserved_energy(self) -> bool:
         """With a thermostat, the log gains a last column: K + V + the thermostat's energy."""
-        return self.thermostat is not None and hasattr(self.thermostat, "conserved_energy_term")
+        return (self.thermostat is not None and hasattr(self.thermostat, "conserved_energy_term")) or self.barostat is not None
 
     def _write_log(self, log_path: str | Path, calculation_time_s: float) -> None:
         """Append one whitespace-separated energy, temperature, and timing row to the log."""
@@ -218,7 +230,12 @@ class Simulation:
                 f" {density_g_cm3(self.system):16.8f}"
             )
         if self._logs_conserved_energy():
-            line += f" {total + self.thermostat.conserved_energy_term():16.8f}"
+            conserved = total
+            if self.thermostat is not None:
+                conserved += self.thermostat.conserved_energy_term()
+            if self.barostat is not None:
+                conserved += self.barostat.conserved_energy_term(self.system)
+            line += f" {conserved:16.8f}"
         line += "\n"
         with Path(log_path).open("a", encoding="utf-8") as handle:
             handle.write(line)
@@ -241,5 +258,5 @@ class Simulation:
             return
         target = Path(restart_path)
         temporary = target.with_name(f"{target.name}.tmp")
-        write_restart(temporary, self.system, self.state, thermostat=self.thermostat)
+        write_restart(temporary, self.system, self.state, thermostat=self.thermostat, barostat=self.barostat)
         temporary.replace(target)

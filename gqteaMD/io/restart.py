@@ -11,13 +11,22 @@ from gqteaMD.core.state import State, System
 from gqteaMD.thermostats.base import Thermostat
 
 THERMOSTAT_PREFIX = "thermostat_"
+BAROSTAT_PREFIX = "barostat_"
 
 
-def write_restart(path: str | Path, system: System, state: State, thermostat: Thermostat | None = None) -> None:
-    """Write a restart snapshot containing system and state arrays, and the thermostat's state if given."""
-    thermostat_arrays = {}
+def write_restart(
+    path: str | Path,
+    system: System,
+    state: State,
+    thermostat: Thermostat | None = None,
+    barostat: object | None = None,
+) -> None:
+    """Write a restart snapshot with system and state arrays, and the thermostat's and barostat's state if given."""
+    extra_arrays = {}
     if thermostat is not None:
-        thermostat_arrays = {THERMOSTAT_PREFIX + key: value for key, value in thermostat.restart_state().items()}
+        extra_arrays.update({THERMOSTAT_PREFIX + key: value for key, value in thermostat.restart_state().items()})
+    if barostat is not None:
+        extra_arrays.update({BAROSTAT_PREFIX + key: value for key, value in barostat.restart_state().items()})
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     potential_energy = np.nan if state.energy is None else state.energy
@@ -39,7 +48,7 @@ def write_restart(path: str | Path, system: System, state: State, thermostat: Th
             total_energy=np.array(np.nan if total_energy is None else total_energy, dtype=float),
             step=np.array(state.step, dtype=int),
             time_fs=np.array(state.time_fs, dtype=float),
-            **thermostat_arrays,
+            **extra_arrays,
         )
 
 
@@ -74,15 +83,20 @@ def read_restart(path: str | Path) -> tuple[System, State]:
     return system, state
 
 
+def _read_prefixed(path: str | Path, prefix: str) -> dict[str, np.ndarray] | None:
+    with np.load(Path(path), allow_pickle=False) as data:
+        saved = {key[len(prefix):]: np.asarray(data[key]) for key in data.files if key.startswith(prefix)}
+    return saved or None
+
+
 def read_thermostat_state(path: str | Path) -> dict[str, np.ndarray] | None:
     """Read the thermostat state saved with a restart snapshot, or None if it has none.
 
     Restart files written without a thermostat, or by gqteaMD before 0.12, have none.
     """
-    with np.load(Path(path), allow_pickle=False) as data:
-        saved = {
-            key[len(THERMOSTAT_PREFIX):]: np.asarray(data[key])
-            for key in data.files
-            if key.startswith(THERMOSTAT_PREFIX)
-        }
-    return saved or None
+    return _read_prefixed(path, THERMOSTAT_PREFIX)
+
+
+def read_barostat_state(path: str | Path) -> dict[str, np.ndarray] | None:
+    """Read the barostat state saved with a restart snapshot, or None if it has none."""
+    return _read_prefixed(path, BAROSTAT_PREFIX)
