@@ -148,11 +148,11 @@ def test_log_pressure_needs_a_provider_with_a_virial(tmp_path):
         run_config_command(_argon_toml(tmp_path, "log_pressure = true", provider_type="harmonic"))
 
 
-def _lj_gas_compressibility(steps=12000, equilibration=2000, sample_every=5):
+def _lj_gas_compressibility(steps=48000, equilibration=2000, sample_every=5):
     """A dilute Lennard-Jones gas (argon parameters, T* = 1.5, rho* = 0.05, 216 atoms, cutoff 3 sigma
     with the tail correction) under a Langevin thermostat: the measured compressibility factor
     Z = P V / (N kT), and the expected (N - 1)/N + B2 rho (the center of mass is at rest, so the
-    kinetic pressure is (N - 1) kT / V; B3 rho^2 ~ 1e-3 is neglected)."""
+    kinetic pressure is (N - 1) kT / V; B3 rho^2, about +0.005 here (B3 ~ +1.8 sigma^6 at T* = 1.5), is neglected: the measured Z sits about that much above the B2 value)."""
     from scipy.integrate import quad
 
     from gqteaMD.core.pressure import PressureCalculator
