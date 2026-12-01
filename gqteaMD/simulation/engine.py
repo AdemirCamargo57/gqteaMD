@@ -7,6 +7,7 @@ from time import perf_counter
 
 import numpy as np
 
+from gqteaMD.core.pressure import PressureCalculator, density_g_cm3
 from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
@@ -25,8 +26,11 @@ class Simulation:
         integrator: VelocityVerletIntegrator,
         force_provider: ForceProvider,
         thermostat: Thermostat | None = None,
+        log_pressure: bool = False,
     ):
         """Store the objects that define one MD simulation."""
+        self.log_pressure = bool(log_pressure)
+        self._pressure: PressureCalculator | None = None
         self.system = system
         self.state = state
         self.integrator = integrator
@@ -73,7 +77,7 @@ class Simulation:
         if restart_interval is not None and restart_interval <= 0:
             raise ValueError("Restart interval must be positive")
         calculation_time_s = 0.0
-        if self.state.energy is None:
+        if self.state.energy is None or (self.log_pressure and self.state.virial is None):
             calculation_started = perf_counter()
             self.initialize_forces()
             calculation_time_s = perf_counter() - calculation_started
@@ -186,6 +190,8 @@ class Simulation:
             f"{'step':>8s} {'time_fs':>16s} {'potential_eV':>16s} {'kinetic_eV':>16s}"
             f" {'total_eV':>16s} {'temperature_K':>16s} {'CPU_s':>16s}"
         )
+        if self.log_pressure:
+            header += f" {'volume_A3':>16s} {'pressure_bar':>16s} {'density_g_cm3':>16s}"
         if self._logs_conserved_energy():
             header += f" {'conserved_eV':>16s}"
         path.write_text(header + "\n", encoding="utf-8")
@@ -204,11 +210,25 @@ class Simulation:
             f"{self.state.step:8d} {self.state.time_fs:16.8f} {potential:16.8f}"
             f" {kinetic:16.8f} {total:16.8f} {temperature:16.8f} {calculation_time_s:16.8f}"
         )
+        if self.log_pressure:
+            line += (
+                f" {self.system.cell.volume:16.8f} {self._pressure_bar():16.8f}"
+                f" {density_g_cm3(self.system):16.8f}"
+            )
         if self._logs_conserved_energy():
             line += f" {total + self.thermostat.conserved_energy_term():16.8f}"
         line += "\n"
         with Path(log_path).open("a", encoding="utf-8") as handle:
             handle.write(line)
+
+    def _pressure_bar(self) -> float:
+        """The molecular pressure of the current state (molecules from the provider's bonds)."""
+        if self._pressure is None:
+            molecule_bonds = getattr(self.force_provider, "molecule_bonds", None)
+            if molecule_bonds is None or self.state.virial is None:
+                raise ValueError("[output] log_pressure needs a force provider that computes the virial (classical or uff)")
+            self._pressure = PressureCalculator(self.system, molecule_bonds())
+        return self._pressure.pressure_bar(self.system, self.state)
 
     def _write_restart_if_needed(
         self,

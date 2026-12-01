@@ -283,7 +283,14 @@ def run_config_command(config_path: str | Path) -> int:
     force_trajectory = _optional_path(base_dir, output_config.get("force_trajectory"))
     restart_interval = restart_config.get("interval")
 
-    simulation = Simulation(system, state, integrator, force_provider, thermostat=thermostat)
+    simulation = Simulation(
+        system,
+        state,
+        integrator,
+        force_provider,
+        thermostat=thermostat,
+        log_pressure=_config_bool(output_config.get("log_pressure", False)),
+    )
     simulation.run(
         int(dynamics_config["steps"]),
         trajectory_path=_resolve(base_dir, trajectory),
