@@ -532,3 +532,93 @@ def test_total_uff_forces_match_the_total_energy(molecule):
         for axis in range(3):
             numerical = _finite_difference_force(system, provider, positions, atom, axis)
             assert result.forces[atom, axis] == pytest.approx(numerical, abs=1.0e-6), (atom, axis)
+
+
+# --- vectorized nonbonded terms (0.12) -----------------------------------------------------
+
+from itertools import combinations as _combinations
+from math import sqrt as _sqrt
+
+
+def _reference_uff_nonbonded(provider, system, state):
+    """The LJ and Coulomb pair loops UFF used before 0.12, kept as the reference."""
+    from gqteaMD.forces.uff import _params
+    from gqteaMD.forces.uff_parameters import KCAL_PER_MOL_TO_EV
+
+    topology = provider.topology
+    policy = provider.nonbonded_exclusions
+
+    def scale_for(pair, one_four):
+        if policy in {"exclude_12", "exclude_12_13"} and pair in topology.bonded_pairs:
+            return 0.0
+        if policy == "exclude_12_13" and pair in topology.angle_pairs:
+            return 0.0
+        return one_four if pair in topology.one_four_pairs else 1.0
+
+    cutoff = provider.cutoff_angstrom
+    lj_energy, coulomb_energy = 0.0, 0.0
+    forces = np.zeros_like(state.positions)
+    for a, b in _combinations(range(system.natoms), 2):
+        d = system.cell.minimum_image_displacement(state.positions[a] - state.positions[b])
+        r2 = float(np.dot(d, d))
+        if cutoff is not None and r2 > cutoff**2:
+            continue
+        r = _sqrt(r2)
+        scale = scale_for((a, b), provider.lj_14_scale)
+        if scale:
+            pa, pb = _params(topology.atom_types[a]), _params(topology.atom_types[b])
+            x = _sqrt(pa.x1 * pb.x1)
+            eps = _sqrt(pa.d1_kcal_per_mol * pb.d1_kcal_per_mol) * KCAL_PER_MOL_TO_EV
+            pair = eps * ((x / r) ** 12 - 2.0 * (x / r) ** 6)
+            if cutoff is not None and provider.lj_cutoff_mode == "shift":
+                pair -= eps * ((x / cutoff) ** 12 - 2.0 * (x / cutoff) ** 6)
+            lj_energy += scale * pair
+            f = scale * 12.0 * eps * (x**12 / r**14 - x**6 / r**8) * d
+            forces[a] += f
+            forces[b] -= f
+        scale = scale_for((a, b), provider.electrostatic_14_scale)
+        if scale and provider.electrostatics:
+            prefactor = scale * COULOMB_EV_ANGSTROM_PER_E2 * topology.charges[a] * topology.charges[b]
+            coulomb_energy += prefactor / r
+            f = prefactor * d / (r2 * r)
+            forces[a] += f
+            forces[b] -= f
+    return lj_energy, coulomb_energy, forces
+
+
+def _ethanol_box():
+    """Eight ethanol molecules 7 angstrom apart in a 14 angstrom box, so molecules and pairs
+    cross the box faces; random fixed charges."""
+    from pathlib import Path
+
+    from gqteaMD.io.xyz import read_xyz
+
+    symbols, single, _ = read_xyz(Path(__file__).resolve().parents[1] / "examples" / "ethanol.xyz")
+    single = single - single.mean(axis=0)
+    shifts = [np.array([a, b, c]) * 7.0 - 1.0 for a in range(2) for b in range(2) for c in range(2)]
+    positions = np.concatenate([single + shift for shift in shifts])
+    system = System(symbols * 8, np.ones(len(positions)), Cell(14.0, 14.0, 14.0))
+    state = State(positions, np.zeros_like(positions), np.zeros_like(positions))
+    charges = np.random.default_rng(3).uniform(-0.4, 0.4, len(positions)).tolist()
+    return system, state, charges
+
+
+@pytest.mark.parametrize(
+    "exclusions, lj_14, coulomb_14, mode",
+    [("exclude_12_13", 1.0, 1.0, "plain"), ("exclude_12", 0.5, 0.8333, "shift"), ("none", 0.5, 0.5, "plain")],
+)
+@pytest.mark.parametrize("cutoff, use_list", [(6.5, True), (6.5, False), (None, False)])
+def test_vectorized_uff_nonbonded_equals_the_pair_loops(exclusions, lj_14, coulomb_14, mode, cutoff, use_list):
+    system, state, charges = _ethanol_box()
+    provider = UFFForceProvider(cutoff_angstrom=cutoff, charges=charges, nonbonded_exclusions=exclusions,
+                                lj_14_scale=lj_14, electrostatic_14_scale=coulomb_14,
+                                lj_cutoff_mode=mode, use_neighbor_list=use_list)
+    result = provider.compute(system, state)  # builds the topology
+    lj_forces, coulomb_forces = np.zeros_like(state.positions), np.zeros_like(state.positions)
+    lj = provider._compute_lennard_jones(system, state, lj_forces)
+    coulomb = provider._compute_electrostatics(system, state, coulomb_forces)
+    expected_lj, expected_coulomb, expected_forces = _reference_uff_nonbonded(provider, system, state)
+    assert lj == pytest.approx(expected_lj, rel=1e-10, abs=1e-10)
+    assert coulomb == pytest.approx(expected_coulomb, rel=1e-10, abs=1e-10)
+    np.testing.assert_allclose(lj_forces + coulomb_forces, expected_forces, rtol=1e-10, atol=1e-10)
+    assert result.metadata["lennard_jones_energy"] == pytest.approx(expected_lj, rel=1e-10, abs=1e-10)

@@ -11,6 +11,8 @@ import numpy as np
 from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
+from gqteaMD.forces.neighbors import VerletList
+from gqteaMD.forces.pair_kernels import coulomb_plain, pair_displacements, reduce_pairs, uff_lennard_jones
 from gqteaMD.forces.uff_parameters import (
     COVALENT_RADII,
     KCAL_PER_MOL_TO_EV,
@@ -40,15 +42,6 @@ class UFFTopology:
     angle_pairs: frozenset[tuple[int, int]] = field(default_factory=frozenset)
     excluded_pairs: frozenset[tuple[int, int]] = field(default_factory=frozenset)
     one_four_pairs: frozenset[tuple[int, int]] = field(default_factory=frozenset)
-
-
-@dataclass
-class _NeighborList:
-    """Cached nonbonded candidate pairs for one UFF force provider."""
-
-    pairs: list[tuple[int, int]]
-    reference_positions: np.ndarray
-    cutoff_with_skin: float
 
 
 class UFFForceProvider:
@@ -91,8 +84,6 @@ class UFFForceProvider:
         self.use_neighbor_list = bool(use_neighbor_list)
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
         self._topology: UFFTopology | None = None
-        self._neighbor_list: _NeighborList | None = None
-        self._neighbor_list_rebuilds = 0
 
         if self.bond_detection_scale <= 0:
             raise ValueError("UFF bond_detection_scale must be positive")
@@ -108,6 +99,13 @@ class UFFForceProvider:
             raise ValueError(f"UFF lj_cutoff_mode must be one of {sorted(LJ_CUTOFF_MODES)}")
         if self.neighbor_skin_angstrom < 0.0:
             raise ValueError("UFF neighbor_skin_angstrom must be non-negative")
+
+        self._neighbor_list = (
+            VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
+            if self.use_neighbor_list and self.cutoff_angstrom is not None
+            else None
+        )
+        self._pair_tables: dict[str, np.ndarray] | None = None
 
     @property
     def topology(self) -> UFFTopology | None:
@@ -165,7 +163,7 @@ class UFFForceProvider:
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
                 "neighbor_pair_count": self._neighbor_pair_count(system),
-                "neighbor_list_rebuilds": self._neighbor_list_rebuilds,
+                "neighbor_list_rebuilds": 0 if self._neighbor_list is None else self._neighbor_list.rebuilds,
             },
         )
 
@@ -365,80 +363,79 @@ class UFFForceProvider:
         return value * KCAL_PER_MOL_TO_EV
 
     def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray) -> float:
-        """Accumulate UFF Lennard-Jones energy and forces."""
-        assert self._topology is not None
-        energy = 0.0
-        for atom_i, atom_j in self._nonbonded_pairs(system, state):
-            scale = self._nonbonded_scale(atom_i, atom_j, self.lj_14_scale)
-            if scale == 0.0:
-                continue
-
-            displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
-            distance2 = float(np.dot(displacement, displacement))
-            if distance2 == 0.0:
-                raise ValueError("UFF Lennard-Jones pair has zero atom-atom distance")
-            if self.cutoff_angstrom is not None and distance2 > self.cutoff_angstrom**2:
-                continue
-
-            distance = sqrt(distance2)
-            params_i = _params(self._topology.atom_types[atom_i])
-            params_j = _params(self._topology.atom_types[atom_j])
-            x_ij = sqrt(params_i.x1 * params_j.x1)
-            epsilon = sqrt(params_i.d1_kcal_per_mol * params_j.d1_kcal_per_mol) * KCAL_PER_MOL_TO_EV
-            ratio = x_ij / distance
-            ratio6 = ratio**6
-            ratio12 = ratio6 * ratio6
-            pair_energy = epsilon * (ratio12 - 2.0 * ratio6)
-            if self.cutoff_angstrom is not None and self.lj_cutoff_mode == "shift":
-                cutoff_ratio = x_ij / self.cutoff_angstrom
-                cutoff_ratio6 = cutoff_ratio**6
-                pair_energy -= epsilon * (cutoff_ratio6 * cutoff_ratio6 - 2.0 * cutoff_ratio6)
-            energy += scale * pair_energy
-            force = scale * 12.0 * epsilon * (x_ij**12 / distance**14 - x_ij**6 / distance**8) * displacement
-            forces[atom_i] += force
-            forces[atom_j] -= force
-
+        """Accumulate UFF Lennard-Jones energy and forces (vectorized over pairs)."""
+        i, j, d, scale = self._scaled_pairs(system, state, self.lj_14_scale, "Lennard-Jones")
+        tables = self._nonbonded_tables(system.natoms)
+        x = np.sqrt(tables["x1"][i] * tables["x1"][j])
+        depth = np.sqrt(tables["d1"][i] * tables["d1"][j]) * KCAL_PER_MOL_TO_EV
+        shift = self.cutoff_angstrom if self.cutoff_angstrom is not None and self.lj_cutoff_mode == "shift" else None
+        pair_energy, pair_force = uff_lennard_jones(d, x, depth, shift)
+        energy, pair_forces, _virial = reduce_pairs(
+            system.natoms, i, j, d, scale * pair_energy, scale[:, None] * pair_force
+        )
+        forces += pair_forces
         return float(energy)
 
     def _compute_electrostatics(self, system: System, state: State, forces: np.ndarray) -> float:
-        """Accumulate Coulomb energy and forces for explicit fixed charges."""
+        """Accumulate Coulomb energy and forces for explicit fixed charges (vectorized over pairs)."""
         assert self._topology is not None
         if not self.electrostatics:
             return 0.0
         if self._topology.charges is None:
             raise ValueError("UFF electrostatics requires per-atom charges")
-
-        energy = 0.0
-        for atom_i, atom_j in self._nonbonded_pairs(system, state):
-            scale = self._nonbonded_scale(atom_i, atom_j, self.electrostatic_14_scale)
-            if scale == 0.0:
-                continue
-            displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
-            distance2 = float(np.dot(displacement, displacement))
-            if distance2 == 0.0:
-                raise ValueError("UFF Coulomb pair has zero atom-atom distance")
-            if self.cutoff_angstrom is not None and distance2 > self.cutoff_angstrom**2:
-                continue
-            distance = sqrt(distance2)
-            charge_product = self._topology.charges[atom_i] * self._topology.charges[atom_j]
-            prefactor = scale * COULOMB_EV_ANGSTROM_PER_E2 * charge_product
-            energy += prefactor / distance
-            force = prefactor * displacement / (distance2 * distance)
-            forces[atom_i] += force
-            forces[atom_j] -= force
+        i, j, d, scale = self._scaled_pairs(system, state, self.electrostatic_14_scale, "Coulomb")
+        charges = np.asarray(self._topology.charges, dtype=float)
+        pair_energy, pair_force = coulomb_plain(d, scale * charges[i] * charges[j])
+        energy, pair_forces, _virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
+        forces += pair_forces
         return float(energy)
 
-    def _nonbonded_scale(self, atom_i: int, atom_j: int, one_four_scale: float) -> float:
-        """Return the nonbonded scale for a pair under the configured policy."""
+    def _scaled_pairs(
+        self, system: System, state: State, one_four_scale: float, label: str
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """The nonbonded pairs that count (scale > 0, within the cutoff): i, j, d and their scales."""
+        if self._neighbor_list is not None:
+            i, j = self._neighbor_list.pairs(system.cell, state.positions)
+        else:
+            i, j = np.triu_indices(system.natoms, k=1)
+        tables = self._nonbonded_tables(system.natoms)
+        keys = i.astype(np.int64) * system.natoms + j
+        scale = np.ones(i.size)
+        scale[np.isin(keys, tables["one_four_keys"])] = one_four_scale
+        scale[np.isin(keys, tables["excluded_keys"])] = 0.0
+        keep = scale != 0.0
+        i, j, scale = i[keep], j[keep], scale[keep]
+        d = pair_displacements(system.cell, state.positions, i, j)
+        distance2 = np.einsum("pk,pk->p", d, d)
+        if np.any(distance2 == 0.0):
+            raise ValueError(f"UFF {label} pair has zero atom-atom distance")
+        if self.cutoff_angstrom is not None:
+            inside = distance2 <= self.cutoff_angstrom**2
+            i, j, d, scale = i[inside], j[inside], d[inside], scale[inside]
+        return i, j, d, scale
+
+    def _nonbonded_tables(self, natoms: int) -> dict[str, np.ndarray]:
+        """Per-atom LJ parameters and the excluded / 1-4 pair keys (i * N + j), built once."""
         assert self._topology is not None
-        pair = _normalize_pair(atom_i, atom_j)
-        if self.nonbonded_exclusions in {"exclude_12", "exclude_12_13"} and pair in self._topology.bonded_pairs:
-            return 0.0
-        if self.nonbonded_exclusions == "exclude_12_13" and pair in self._topology.angle_pairs:
-            return 0.0
-        if pair in self._topology.one_four_pairs:
-            return one_four_scale
-        return 1.0
+        if self._pair_tables is None:
+            topology = self._topology
+            excluded: set[tuple[int, int]] = set()
+            if self.nonbonded_exclusions in {"exclude_12", "exclude_12_13"}:
+                excluded |= set(topology.bonded_pairs)
+            if self.nonbonded_exclusions == "exclude_12_13":
+                excluded |= set(topology.angle_pairs)
+
+            def keys(pairs) -> np.ndarray:
+                return np.array(sorted(a * natoms + b for a, b in pairs), dtype=np.int64)
+
+            params = [_params(atom_type) for atom_type in topology.atom_types]
+            self._pair_tables = {
+                "x1": np.array([p.x1 for p in params]),
+                "d1": np.array([p.d1_kcal_per_mol for p in params]),
+                "excluded_keys": keys(excluded),
+                "one_four_keys": keys(topology.one_four_pairs),
+            }
+        return self._pair_tables
 
     def _check_cutoff_against_cell(self, system: System) -> None:
         """Refuse a nonbonded cutoff beyond the minimum-image limit.
@@ -451,40 +448,10 @@ class UFFForceProvider:
         """
         system.cell.check_cutoff(self.cutoff_angstrom, "The UFF cutoff_angstrom")
 
-    def _nonbonded_pairs(self, system: System, state: State):
-        """Return nonbonded candidate pairs, using a cached neighbor list when possible."""
-        if not self.use_neighbor_list or self.cutoff_angstrom is None:
-            return combinations(range(system.natoms), 2)
-        self._ensure_neighbor_list(system, state)
-        assert self._neighbor_list is not None
-        return iter(self._neighbor_list.pairs)
-
-    def _ensure_neighbor_list(self, system: System, state: State) -> None:
-        """Build or refresh the Verlet neighbor list if atoms moved too far."""
-        cutoff_with_skin = self.cutoff_angstrom + self.neighbor_skin_angstrom
-        if self._neighbor_list is not None and self._neighbor_list.cutoff_with_skin == cutoff_with_skin:
-            displacements = system.cell.minimum_image_displacement(state.positions - self._neighbor_list.reference_positions)
-            max_displacement = float(np.max(np.linalg.norm(displacements, axis=1))) if system.natoms else 0.0
-            if max_displacement <= 0.5 * self.neighbor_skin_angstrom:
-                return
-
-        cutoff2 = cutoff_with_skin * cutoff_with_skin
-        pairs: list[tuple[int, int]] = []
-        for atom_i, atom_j in combinations(range(system.natoms), 2):
-            displacement = system.cell.minimum_image_displacement(state.positions[atom_i] - state.positions[atom_j])
-            if float(np.dot(displacement, displacement)) <= cutoff2:
-                pairs.append((atom_i, atom_j))
-        self._neighbor_list = _NeighborList(
-            pairs=pairs,
-            reference_positions=np.array(state.positions, dtype=float, copy=True),
-            cutoff_with_skin=cutoff_with_skin,
-        )
-        self._neighbor_list_rebuilds += 1
-
     def _neighbor_pair_count(self, system: System) -> int:
         """Return the current number of candidate nonbonded pairs."""
-        if self.use_neighbor_list and self.cutoff_angstrom is not None and self._neighbor_list is not None:
-            return len(self._neighbor_list.pairs)
+        if self._neighbor_list is not None and self._neighbor_list.rebuilds > 0:
+            return self._neighbor_list.pair_count
         return system.natoms * (system.natoms - 1) // 2
 
 
