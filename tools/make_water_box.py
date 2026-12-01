@@ -10,11 +10,14 @@ SIDE = 6  # 6 x 6 x 6 = 216 waters, box 21.0 angstrom
 MIN_DISTANCE = 2.0  # angstrom between atoms of different waters
 CHARGES = (-0.834, 0.417, 0.417)  # TIP3P
 
-TOML = """# A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi thermostat,
-# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.70 g/cm^3.
-# UFF is not a water model: with it this box is above 1 bar at that density (about +280 bar on
-# average) and the barostat lets it expand slowly (0.685 g/cm^3 after 10 ps, not yet at
-# equilibrium). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
+TOML = """# A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Langevin thermostat,
+# damped shifted-force Coulomb, H-bond constraints (1 fs steps). The Langevin thermostat shares
+# the kinetic energy equally between translation, rotation and vibration; a global thermostat
+# (Bussi, Nose-Hoover) can leave translation and rotation hot and internal vibrations cold for
+# tens of ps in flexible molecules started from a lattice. It starts at 0.70 g/cm^3.
+# UFF is not a water model: the density falls slowly (0.673 g/cm^3 on average over the second half
+# of these 5 ps, not at equilibrium; the pressure there is -12 bar with a standard deviation of
+# 358 bar). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
 [input]
 xyz = "water_box.xyz"
 
@@ -28,7 +31,7 @@ timestep_fs = 1.0
 steps = 5000
 temperature_K = 300.0
 seed = 1
-thermostat = "bussi"
+thermostat = "langevin"
 thermostat_tau_fs = 100.0
 barostat = "c-rescale"
 pressure_bar = 1.0
@@ -63,11 +66,15 @@ TIP3P_SPACING = 3.1  # angstrom: 1.00 g/cm^3
 TIP3P_SIDE = 6  # box 18.60 angstrom
 TIP3P_MIN_DISTANCE = 1.9
 
-TIP3P_TOML = """# Flexible TIP3P water, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi
+TIP3P_TOML = """# Flexible TIP3P water, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Langevin
 # thermostat, damped shifted-force Coulomb, H-bond constraints (1 fs steps), flexible H-O-H angle.
 # Parameters: AMBER TIP3P (kcal/mol); AMBER lists K for K (x - x0)^2, gqteaMD uses 1/2 k (x - x0)^2,
-# so k = 2 K. It starts at 1.00 g/cm^3 and settles at about 0.96 g/cm^3 after 20 ps (mean of the
-# second half; it is below real water's 0.997 g/cm^3). The DSF Coulomb was checked against an Ewald
+# so k = 2 K. The Langevin thermostat shares the kinetic energy equally between translation,
+# rotation and vibration (299.9, 298.1 and 300.3 K at a 300 K target); a global thermostat (Bussi,
+# Nose-Hoover) can leave translation and rotation hot and internal vibrations cold for tens of ps
+# in flexible molecules started from a lattice. It starts at 1.00 g/cm^3 and stays at about
+# 1.01 g/cm^3 over 20 ps (1.011 +- 0.007, mean of the second half; real water: 0.997 g/cm^3; the
+# pressure there is 12 bar with a standard deviation of 714 bar). The DSF Coulomb was checked against an Ewald
 # sum on equilibrated frames: the Coulomb pressures agree within about 50 bar out of about -29,500
 # bar. The literature density of rigid TIP3P with Ewald is about 0.98 g/cm^3.
 # Made by tools/make_water_box.py.
@@ -84,7 +91,7 @@ timestep_fs = 1.0
 steps = 20000
 temperature_K = 300.0
 seed = 1
-thermostat = "bussi"
+thermostat = "langevin"
 thermostat_tau_fs = 100.0
 barostat = "c-rescale"
 pressure_bar = 1.0

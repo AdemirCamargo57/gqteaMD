@@ -1,8 +1,11 @@
-# A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Bussi thermostat,
-# damped shifted-force Coulomb, H-bond constraints (1 fs steps). It starts at 0.70 g/cm^3.
-# UFF is not a water model: with it this box is above 1 bar at that density (about +280 bar on
-# average) and the barostat lets it expand slowly (0.685 g/cm^3 after 10 ps, not yet at
-# equilibrium). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
+# A UFF water box, 216 molecules, NPT at 300 K and 1 bar: C-rescale barostat, Langevin thermostat,
+# damped shifted-force Coulomb, H-bond constraints (1 fs steps). The Langevin thermostat shares
+# the kinetic energy equally between translation, rotation and vibration; a global thermostat
+# (Bussi, Nose-Hoover) can leave translation and rotation hot and internal vibrations cold for
+# tens of ps in flexible molecules started from a lattice. It starts at 0.70 g/cm^3.
+# UFF is not a water model: the density falls slowly (0.673 g/cm^3 on average over the second half
+# of these 5 ps, not at equilibrium; the pressure there is -12 bar with a standard deviation of
+# 358 bar). The density it reaches is UFF's, not water's. Made by tools/make_water_box.py.
 [input]
 xyz = "water_box.xyz"
 
@@ -16,7 +19,7 @@ timestep_fs = 1.0
 steps = 5000
 temperature_K = 300.0
 seed = 1
-thermostat = "bussi"
+thermostat = "langevin"
 thermostat_tau_fs = 100.0
 barostat = "c-rescale"
 pressure_bar = 1.0

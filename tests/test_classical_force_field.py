@@ -728,6 +728,7 @@ def test_a_periodic_ethane_box_conserves_energy_with_the_shifted_lj():
     n = n_side**3
     box = round((n * sum(masses_for_symbols(symbols_one)) / (0.50 * 0.602214076)) ** (1.0 / 3.0), 2)
     spacing = box / n_side
+    # the placement loop below is shared with tools/make_ethane_box.py (place_ethanes)
     rng = np.random.default_rng(7)
     blocks = []
     for a in range(n_side):

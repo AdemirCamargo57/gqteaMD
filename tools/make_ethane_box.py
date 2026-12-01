@@ -14,11 +14,11 @@ MIN_DISTANCE = 2.0  # angstrom between atoms of different ethanes
 SYMBOLS = ["C", "C"] + ["H"] * 6
 MOLAR_MASS = float(sum(masses_for_symbols(SYMBOLS)))  # g/mol, about 30.069
 
-# Measured: mean density of the second half of the 20 ps NPT run of the example.
-MEASURED_DENSITY = "0.43"
+# Measured on the 30 ps NPT run of the example (last 15 ps).
+MEASURED_DENSITY = "0.54"
 
 TOML = """# OPLS-AA ethane, 125 molecules, NPT at 184 K (the normal boiling point) and 1 bar: C-rescale
-# barostat, Bussi thermostat, damped shifted-force Coulomb, C-H bonds constrained (1 fs steps),
+# barostat, Langevin thermostat, damped shifted-force Coulomb, C-H bonds constrained (1 fs steps),
 # flexible angles and the H-C-C-H torsion. Parameters: OPLS-AA (Jorgensen et al., J. Am. Chem.
 # Soc. 118, 11225, 1996), kcal/mol; OPLS lists K for K (x - x0)^2, gqteaMD uses 1/2 k (x - x0)^2,
 # so k = 2 K; geometric combining rule; 1-4 pairs scaled by 0.5. It starts at 0.50 g/cm^3.
@@ -33,10 +33,10 @@ c = {box}
 
 [dynamics]
 timestep_fs = 1.0
-steps = 20000
+steps = 30000
 temperature_K = 184.0
 seed = 1
-thermostat = "bussi"
+thermostat = "langevin"
 thermostat_tau_fs = 100.0
 barostat = "c-rescale"
 pressure_bar = 1.0
@@ -152,8 +152,13 @@ def main() -> None:
     box = box_length()
     write_xyz(root / "examples" / "ethane_box.xyz", place_ethanes(SIDE, box, MIN_DISTANCE, 0), box)
     note = (
-        f"# It settles at about {MEASURED_DENSITY} g/cm^3 after 20 ps (mean of the second half); the experimental\n"
-        "# density of liquid ethane at its boiling point is about 0.54 g/cm^3.\n"
+        "# The Langevin thermostat shares the kinetic energy equally between translation, rotation and\n"
+        "# vibration (186, 185 and 185 K at a 184 K target); a global thermostat (Bussi, Nose-Hoover) can\n"
+        "# leave translation and rotation hot and internal vibrations cold for tens of ps in flexible\n"
+        "# molecules started from a lattice.\n"
+        f"# It settles at about {MEASURED_DENSITY} g/cm^3 (0.540 +- 0.008, mean of the last 15 ps of the 30 ps run;\n"
+        "# pressure -54 +- 246 bar); the experimental density of liquid ethane at its boiling point is about\n"
+        "# 0.54 g/cm^3. The run takes about 70 min on one core.\n"
     )
     (root / "examples" / "classical_ethane_opls_npt.toml").write_text(
         TOML.format(box=f"{box:.2f}", density_note=note), encoding="utf-8"
