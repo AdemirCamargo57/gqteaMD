@@ -111,6 +111,7 @@ class UFFForceProvider:
         self.dsf_alpha_per_angstrom = float(dsf_alpha_per_angstrom)
         self.tail_correction = bool(tail_correction)
         self._topology: UFFTopology | None = None
+        self._tail_cache: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
         if self.bond_detection_scale <= 0:
             raise ValueError("UFF bond_detection_scale must be positive")
@@ -239,11 +240,14 @@ class UFFForceProvider:
     def _tail_tables(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Atom-type counts and type-pair LJ parameters for the tail correction (eps = D, sigma = x / 2^(1/6))."""
         assert self._topology is not None
+        if self._tail_cache is not None:
+            return self._tail_cache
         kinds = sorted(set(self._topology.atom_types))
         counts = np.array([self._topology.atom_types.count(t) for t in kinds], dtype=float)
         x = np.array([_params(t).x1 for t in kinds])
         depth = np.array([_params(t).d1_kcal_per_mol for t in kinds]) * KCAL_PER_MOL_TO_EV
-        return counts, np.sqrt(np.outer(depth, depth)), np.sqrt(np.outer(x, x)) / 2.0 ** (1.0 / 6.0)
+        self._tail_cache = (counts, np.sqrt(np.outer(depth, depth)), np.sqrt(np.outer(x, x)) / 2.0 ** (1.0 / 6.0))
+        return self._tail_cache
 
     def _compute_bonds(self, system: System, state: State, forces: np.ndarray) -> float:
         """Accumulate UFF bond-stretch energy and forces."""

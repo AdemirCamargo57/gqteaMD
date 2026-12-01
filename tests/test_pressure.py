@@ -152,7 +152,11 @@ def _lj_gas_compressibility(steps=12000, equilibration=2000, sample_every=5):
     """A dilute Lennard-Jones gas (argon parameters, T* = 1.5, rho* = 0.03, 216 atoms, cutoff 3 sigma
     with the tail correction) under a Langevin thermostat: the measured compressibility factor
     Z = P V / (N kT), and the expected (N - 1)/N + B2 rho (the center of mass is at rest, so the
-    kinetic pressure is (N - 1) kT / V; B3 rho^2 and the finite time step leave the measured Z about +0.005 above this value (checked over several seeds))."""
+    kinetic pressure is (N - 1) kT / V; B3 rho^2 (B3 ~ 2.4 sigma^6 at T* = 1.5, about +0.002 here) and statistical scatter leave the
+    measured Z a few thousandths above this value; the time-step bias is negligible. The check
+    validates the virial, the kinetic part and B2; it cannot tell the tail correction on from off
+    (about -0.012 in Z here, partly cancelled by the cutoff boundary terms), whose formulas the
+    unit tests check exactly)."""
     from scipy.integrate import quad
 
     from gqteaMD.core.pressure import PressureCalculator

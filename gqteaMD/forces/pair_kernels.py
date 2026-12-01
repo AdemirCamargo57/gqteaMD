@@ -105,6 +105,11 @@ def lj_tail_correction(
     For a homogeneous fluid (g(r) = 1 beyond the cutoff), summed over ordered type pairs:
     E = (8 pi / 3V) sum N_a N_b eps sigma^3 [(1/3)(sigma/R_c)^9 - (sigma/R_c)^3],
     P = (16 pi / 3V^2) sum N_a N_b eps sigma^3 [(2/3)(sigma/R_c)^9 - (sigma/R_c)^3].
+
+    P is the virial-route pressure beyond the cutoff, the right pressure for a plainly truncated
+    potential plus E(V): it equals -dE/dV plus the impulsive term (2 pi / 3) rho^2 R_c^3 u(R_c) of
+    the truncation (with g = 1). So a box-strain check of the virial (tests/virial_checks.py)
+    applies only without the tail correction.
     """
     counts = np.asarray(counts, dtype=float)
     epsilon = np.asarray(epsilon, dtype=float)

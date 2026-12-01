@@ -98,7 +98,11 @@ then outputs/restarts are written.
 
 ## Gotchas
 
-- The logged pressure is the molecular one (molecules = bond graph + constraints); UFF's bonded virial is `sum x_i (x) F_i` over molecule-unwrapped coordinates, exact only because every bonded term lies within one molecule. `tests/virial_checks.py` checks any virial against the box-strain derivative.
+- The logged pressure is the molecular one (molecules = bond graph + constraints); UFF's
+  bonded virial is `sum x_i (x) F_i` over molecule-unwrapped coordinates, exact only because
+  every bonded term lies within one molecule. `tests/virial_checks.py` checks a virial against
+  the box-strain derivative, except with `tail_correction`: P_tail includes the cutoff impulse
+  term, so it is not -dE_tail/dV (correct for a plain cutoff; do not 'fix' it).
 
 - Minimum-image convention breaks if a nonbonded cutoff exceeds half the
   shortest periodic box length (L/2); `Cell.check_cutoff` makes the classical and

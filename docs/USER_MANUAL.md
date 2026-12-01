@@ -1447,7 +1447,8 @@ Columns:
   hundreds of bar in small boxes: average it over the run. A molecule at least
   half as wide as the box stops the run with an error. Checked on a dilute
   Lennard-Jones gas (T* = 1.5, rho* = 0.03): compressibility factor 0.921,
-  against 0.920 from the second virial coefficient.
+  against 0.920 from the second virial coefficient. This checks the virial and the kinetic
+  part; the tail-correction formulas are checked separately against their closed forms.
 - `conserved_eV` (only with a thermostat): `total_eV` plus the thermostat's own
   energy, the quantity a thermostatted run conserves (see
   [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)).
