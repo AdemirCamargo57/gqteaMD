@@ -3,6 +3,8 @@
 All notable changes to gqteaMD. Versions follow [semantic versioning](https://semver.org/) in
 spirit: before 1.0, a minor version may change the input or the results.
 
+## Unreleased
+
 ## 0.11.0 — 2026-11-30
 
 Ensembles of runs, a Nose-Hoover chain thermostat with a logged conserved energy, and analytic (7x faster) UFF forces.

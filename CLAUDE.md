@@ -137,7 +137,7 @@ metadata, so reinstall after changing it). Every release gets a `CHANGELOG.md` e
 `vX.Y.Z` tag, and a GitHub Release with exactly two assets: the wheel and
 `environment.lock.txt`. Before tagging, `tools/release/clean_install_check.sh X.Y.Z` must print
 PASS on the merge commit. After the release, `main` moves to the next `X.Y.Z.dev0` with an
-empty `## Unreleased` CHANGELOG section (after 0.10.0: `0.11.0.dev0`). The full checklist is
+empty `## Unreleased` CHANGELOG section (after 0.11.0: `0.12.0.dev0`). The full checklist is
 in docs/development.md, "Making a release".
 `gh` is installed in WSL (`tools` conda env, linked in `~/.local/bin`) and logged in as
 AdemirCamargo57 (repo scope), so step 6 can run `gh release create` from WSL; still ask the
