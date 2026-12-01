@@ -35,11 +35,11 @@
 
     <h1>gqteaMD: a usage guide for students</h1>
     <p class="guide-byline">For release 0.12.0 · 1 December 2026 · gQTEA, State University of Goiás</p>
-    <p class="guide-lead">Use gqteaMD for molecular dynamics of molecules and clusters with GFN-xTB or Gaussian forces, and with UFF or your own force field for teaching and exploration. Check the energy of every run before you trust it, and remember that xTB and Gaussian see an isolated molecule, not a liquid or a crystal.</p>
+    <p class="guide-lead">Use gqteaMD for molecular dynamics of molecules and clusters with GFN-xTB or Gaussian forces, and of molecules and liquids with a classical force field or UFF. Check the energy of every run before you trust it, and remember that xTB and Gaussian see an isolated molecule, not a liquid or a crystal.</p>
 
     <section id="use">
       <h2>What you may use it for</h2>
-      <p>The integrator, the thermostat and the force interfaces are tested; whether a result means something chemically depends on the force method you choose.</p>
+      <p>The integrator, the thermostats, the barostat and the force interfaces are tested; whether a result means something chemically depends on the force method you choose.</p>
       <div class="table-scroll">
         <table>
           <thead>
@@ -49,7 +49,7 @@
             <tr><td><code>xtb</code> (GFN2-xTB)</td><td>Molecules and clusters, conformations, hydrogen bonds, reactions at high temperature</td><td>Yes, at the accuracy of GFN2-xTB</td><td>Forces agree with finite differences of the energy, and the two xTB paths agree with each other</td></tr>
             <tr><td><code>gaussian</code></td><td>Small systems where a DFT or ab initio method is needed</td><td>Yes, at the accuracy of your method and basis</td><td>Forces agree with finite differences of Gaussian's energy</td></tr>
             <tr><td><code>uff</code></td><td>Quick classical runs of covalent molecules</td><td>For teaching and exploration</td><td>A subset of UFF: no aromatic types, and bonds cannot break</td></tr>
-            <tr><td><code>classical</code></td><td>Your own harmonic bonds and Lennard-Jones parameters</td><td>For teaching</td><td>As good as the parameters you give it</td></tr>
+            <tr><td><code>classical</code></td><td>Liquids and molecular boxes with published fixed-charge parameters (OPLS-AA, AMBER-style, TIP3P), in NVT or NPT; your own parameters for teaching</td><td>Yes, at the accuracy of the force field; check a density or another known property first</td><td>Forces and pressure agree with the energy, and the ethane and argon examples reproduce the experimental densities; Coulomb is damped shifted-force, not Ewald</td></tr>
             <tr><td><code>harmonic</code></td><td>Checking a setup before a costly run</td><td>No</td><td>A test potential</td></tr>
           </tbody>
         </table>
@@ -94,7 +94,7 @@ gqteaMD run xtb_ethanol_nve.toml</code></pre>
       <p>The fastest motion sets the time step. With hydrogen atoms, the C-H and O-H stretches take about 9 to 11 fs, so use 0.5 fs; without hydrogens, 1 fs is usually safe. Test it: run a short NVE trajectory and look at <code>total_eV</code> in the log. If it drifts or jumps, halve the time step.</p>
       <p>To use 1 fs with hydrogens, freeze the bonds to hydrogen at their starting lengths with <code>[constraints] h_bonds = true</code> (or <code>--constrain-h-bonds</code>). That halves the number of xTB or Gaussian calculations; the price is that those bonds no longer vibrate, so leave them free if you want their stretching bands in a spectrum (<a href="manual.html#constraints-bond-constraints">manual: bond constraints</a>).</p>
       <h3>NVE or NVT</h3>
-      <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add a thermostat: <code>"bussi"</code> (stochastic, robust) or <code>"nose-hoover"</code> (a deterministic chain). With either, check the <code>conserved_eV</code> column of the log instead of <code>total_eV</code>:</p>
+      <p>Without a thermostat the run is NVE, and the total energy must stay constant: that is your check that the forces and the time step are right. To hold the temperature, add a thermostat: <code>"bussi"</code> (stochastic, robust), <code>"nose-hoover"</code> (a deterministic chain) or <code>"langevin"</code> (friction and noise on every atom). With any of them, check the <code>conserved_eV</code> column of the log instead of <code>total_eV</code>:</p>
 <pre><code>[dynamics]
 timestep_fs = 0.5
 steps = 4000
@@ -102,11 +102,19 @@ temperature_K = 300.0
 seed = 1
 thermostat = "bussi"
 thermostat_tau_fs = 100.0</code></pre>
-      <p>A common plan: equilibrate with the thermostat, then continue for the production run, in NVT or, to study energy-conserving dynamics, in NVE from the restart file (<a href="manual.html#restart-file">manual: restart file</a>). Under NVT the total energy changes on purpose. Liquids are usually brought to their density with NPT (<code>barostat = "c-rescale"</code>) before production.</p>
+      <p>A common plan: equilibrate with the thermostat, then continue for the production run, in NVT or, to study energy-conserving dynamics, in NVE from the restart file (<a href="manual.html#restart-file">manual: restart file</a>). Under NVT the total energy changes on purpose.</p>
+      <h3>Liquids: NPT</h3>
+      <p>A liquid is brought to its density at constant pressure. With the classical or UFF provider and a cutoff, add the C-rescale barostat and start from a box near the expected density (<a href="manual.html#barostat-npt-pressure-control">manual: barostat</a>):</p>
+<pre><code>[dynamics]
+thermostat = "langevin"
+thermostat_tau_fs = 100.0
+barostat = "c-rescale"
+pressure_bar = 1.0</code></pre>
+      <p>Equilibrate flexible molecules with the Langevin thermostat. Started from a lattice, a global thermostat (Bussi or Nose-Hoover) can leave the molecules' translation and rotation hot and their vibrations cold for tens of picoseconds while the temperature reads right; the ethane example came out a fifth too light that way. Langevin damps the motion, so for diffusion or viscosity switch to Bussi, Nose-Hoover or NVE after equilibration. The <code>examples</code> folder has NPT inputs for liquid argon, TIP3P water and OPLS-AA ethane.</p>
       <h3>Temperature from the minimum</h3>
       <p>Velocities drawn at a temperature <i>T</i> from an energy minimum share their energy with the vibrations, so the run settles near <i>T</i>/2. To run near 300 K without a thermostat, start at about 600 K, as the ethanol example does.</p>
       <h3>Choosing the force method</h3>
-      <p>Start with GFN2-xTB: it is fast and comes with the environment. Use Gaussian when you need a particular DFT functional and the system is small; each step is a full SCF and gradient. Check a setup with <code>harmonic</code> or <code>uff</code> first if a quantum run will take hours.</p>
+      <p>Start with GFN2-xTB: it is fast and comes with the environment. Use Gaussian when you need a particular DFT functional and the system is small; each step is a full SCF and gradient. Check a setup with <code>harmonic</code> or <code>uff</code> first if a quantum run will take hours. For a liquid, use the classical force field with published parameters: xTB and Gaussian see a cluster in vacuum, not a periodic liquid.</p>
     </section>
 
     <section id="results">
@@ -114,7 +122,8 @@ thermostat_tau_fs = 100.0</code></pre>
       <ul>
         <li><code>*_md.log</code>: one line per saved step with time, potential, kinetic and total energy (eV), temperature (K) and CPU time. Plot <code>total_eV</code> and <code>temperature_K</code> against <code>time_fs</code>.</li>
         <li>The trajectory (<code>TRAJEC.xyz</code> by default): one frame per saved step, with positions and velocities; open it in VMD, Jmol or Avogadro.</li>
-        <li>The reported temperature uses 3N - 3 degrees of freedom, so it is noisy for a small molecule: average it over the run.</li>
+        <li>The reported temperature uses 3N - 3 degrees of freedom (one fewer per constrained bond), so it is noisy for a small molecule: average it over the run.</li>
+        <li>In NPT the log also has <code>volume_A3</code>, <code>pressure_bar</code> and <code>density_g_cm3</code>. The instantaneous pressure of a small box swings by hundreds of bar: average it, and judge the run by the density.</li>
       </ul>
       <p>Every output file is described in the <a href="manual.html#16-output-files">user manual, section 16</a>.</p>
     </section>
@@ -125,7 +134,7 @@ thermostat_tau_fs = 100.0</code></pre>
         <li>An NVE test run with the same method and time step keeps the total energy constant: no drift, no jumps.</li>
         <li>The force method suits the chemistry: GFN2-xTB or your Gaussian method gives sensible geometries and energies for the molecule at rest.</li>
         <li>Your system is an isolated molecule or cluster, or you have argued why gas-phase dynamics answers your question.</li>
-        <li>The run is long enough: a quantity averaged over the first and second half of the run gives the same answer.</li>
+        <li>The run is long enough: a quantity averaged over the first and second half of the run gives the same answer. In NPT, the density has stopped drifting before you average it.</li>
         <li>Two or more runs with different <code>seed</code> values agree, within their scatter: <code>gqteaMD ensemble input.toml --runs 4</code> runs them and summarizes them (<a href="manual.html#ensembles-the-same-input-with-different-seeds">manual: ensembles</a>).</li>
         <li>The input files (TOML and XYZ) and the gqteaMD version (<code>gqteaMD --version</code>) are saved with the results.</li>
       </ol>
@@ -154,6 +163,8 @@ thermostat_tau_fs = 100.0</code></pre>
             <tr><td><a href="manual.html#8-configuration-sections">8</a></td><td>Every section and key of the input file</td></tr>
             <tr><td><a href="manual.html#12-xtb-force-provider">12</a>, <a href="manual.html#14-gaussian-force-provider">14</a></td><td>The xTB and Gaussian force providers, and their limits</td></tr>
             <tr><td><a href="manual.html#thermostat-nvt-temperature-control">8, thermostat</a></td><td>The Bussi, Nose-Hoover chain and Langevin thermostats, and the conserved energy</td></tr>
+            <tr><td><a href="manual.html#barostat-npt-pressure-control">8, barostat</a></td><td>NPT with the C-rescale barostat, the pressure and the NPT examples</td></tr>
+            <tr><td><a href="manual.html#10-classical-force-provider">10</a></td><td>The classical force field: terms, units, tables by atom type</td></tr>
             <tr><td><a href="manual.html#20-current-limitations">20</a></td><td>What gqteaMD does not do yet</td></tr>
           </tbody>
         </table>

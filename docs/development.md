@@ -138,7 +138,8 @@ Students install `environment.lock.txt` and then the wheel with `pip install --n
 (USER_MANUAL.md, section 3).
 
 ## Open ideas
-None open at the moment.
+The remaining gaps, the decisions they need and the next steps are in
+[ROADMAP.md](../ROADMAP.md) at the repository root. Keep it current when an item is done or decided.
 
 Settled: the half-box cutoff guard is done (the neighbor-list skin does not count, so the
 UFF examples still run); `gqteaMD run ... --traceback` shows full tracebacks; UFF torsion

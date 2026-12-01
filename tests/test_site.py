@@ -22,6 +22,7 @@ MANUAL = DOCS / "manual.html"
 PAGES = ("index.html", "student-guide.html", "manual.html")
 SAMPLE_INPUT = ROOT / "examples" / "xtb_ethanol_nve.toml"
 SAMPLE_XYZ = ROOT / "examples" / "ethanol.xyz"
+NPT_EXAMPLE = ROOT / "examples" / "classical_ethane_opls_npt.toml"
 HAND_WRITTEN = ("index.html", "student-guide.html", "style.css", "app.js", "icon.svg", "trajectory.json", ".nojekyll")
 SITE_FILES = (*HAND_WRITTEN, "manual.html", "USER_MANUAL.md")
 BEGIN = "<!-- energy-svg:begin -->"
@@ -123,6 +124,22 @@ def test_the_sample_input_is_the_example_file():
     text = INDEX.read_text(encoding="utf-8")
     shown = html.unescape(re.search(r'input-sample">\s*<pre><code>(.*?)</code></pre>', text, re.S).group(1))
     assert shown == SAMPLE_INPUT.read_text(encoding="utf-8").rstrip("\n")
+
+
+def test_the_npt_excerpt_is_taken_from_the_ethane_example():
+    """Every line of the abridged ethane input on the home page is a line of the example file, and its
+    tables appear there in the same order."""
+    text = INDEX.read_text(encoding="utf-8")
+    shown = html.unescape(re.search(r'input-excerpt">\s*<pre><code>(.*?)</code></pre>', text, re.S).group(1))
+    example = NPT_EXAMPLE.read_text(encoding="utf-8").splitlines()
+    lines = [line for line in shown.splitlines() if line and not line.startswith("# Abridged from")]
+    assert lines
+    position = -1
+    for line in lines:
+        assert line in example, line
+        if line.startswith("["):
+            assert example.index(line) > position, line
+            position = example.index(line)
 
 
 def test_the_sample_input_is_a_valid_nve_xtb_run():

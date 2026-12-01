@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gqteaMD</title>
-<meta name="description" content="gqteaMD is a free molecular-dynamics program for Linux: velocity-Verlet dynamics with classical force fields, UFF, GFN-xTB or Gaussian forces, NVE, or NVT with the Bussi, Nose-Hoover chain or Langevin thermostat, from one TOML input file or straight from an XYZ file.">
+<meta name="description" content="gqteaMD is a free molecular-dynamics program for Linux: velocity-Verlet dynamics with a fixed-charge classical force field, UFF, GFN-xTB or Gaussian forces, in NVE, NVT (Bussi, Nose-Hoover chain or Langevin thermostat) or NPT (C-rescale barostat), from one TOML input file or straight from an XYZ file.">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,7 +38,7 @@
       <div class="hero-text">
         <h1>gqteaMD</h1>
         <p class="lede">Molecular dynamics with force fields, xTB and Gaussian.</p>
-        <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a simple classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE) or hold the temperature with the Bussi, Nose-Hoover chain or Langevin thermostat (NVT), from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
+        <p>Give gqteaMD a starting geometry and a way to compute forces, and it moves the atoms forward in time with the velocity-Verlet algorithm. The forces come from a fixed-charge classical force field, a UFF subset, GFN-xTB or Gaussian, chosen in one line of the input. Run at constant energy (NVE), hold the temperature with the Bussi, Nose-Hoover chain or Langevin thermostat (NVT), or hold the pressure too with the C-rescale barostat (NPT, for classical and UFF liquids). Start from one TOML file or straight from an XYZ file, and continue a stopped run from its restart file.</p>
 
         <div class="download">
           <a id="download-btn" class="btn-download" href="https://github.com/AdemirCamargo57/gqteaMD/releases/latest">
@@ -84,7 +84,7 @@
             <li><code>xtb</code>: GFN2-xTB, GFN1-xTB or GFN-FF through xtb-python in the same process, or these and GFN0-xTB through the <code>xtb</code> executable; charge, multiplicity, electronic temperature and GBSA solvent</li>
             <li><code>gaussian</code>: Gaussian 16 or 09 single points with any route section; each SCF after the first starts from the previous step's orbitals</li>
             <li><code>uff</code>: a Universal Force Field subset with automatic bonds and atom types, angles, torsions, inversions, Lennard-Jones and optional fixed-charge Coulomb terms, and a Verlet neighbor list</li>
-            <li><code>classical</code>: harmonic bonds and Lennard-Jones pairs with your own parameters</li>
+            <li><code>classical</code>: a fixed-charge force field in the OPLS and AMBER style, with parameters by atom type: harmonic bonds and angles, periodic or OPLS dihedrals, impropers, Lennard-Jones and Coulomb (plain or damped shifted-force), 1-2 and 1-3 exclusions and scaled 1-4 pairs, energies in eV, kcal/mol or kJ/mol</li>
             <li><code>harmonic</code>: a simple test potential for dry runs</li>
           </ul>
         </div>
@@ -92,7 +92,8 @@
         <div role="tabpanel" id="panel-dynamics" aria-labelledby="tab-dynamics" class="tab-panel" hidden>
           <p class="panel-lead">Velocity-Verlet integration in an orthorhombic box, in angstrom, femtoseconds, eV and amu.</p>
           <ul class="tool-list">
-            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat, a deterministic Nose-Hoover chain or Langevin dynamics; NPT with the C-rescale barostat (classical and UFF with a cutoff); a logged conserved energy checks the run</li>
+            <li>NVE by default; NVT with the Bussi stochastic velocity-rescaling (CSVR) thermostat, a deterministic Nose-Hoover chain or Langevin dynamics; a logged conserved energy checks the run</li>
+            <li>NPT with the stochastic cell-rescaling (C-rescale) barostat for classical and UFF runs with a cutoff: whole molecules are scaled with the box, and the pressure is the molecular pressure from the virial</li>
             <li>Initial velocities from the Maxwell-Boltzmann distribution at a chosen temperature, with the centre-of-mass motion removed and a seed for reproducibility</li>
             <li>Periodic wrapping and minimum-image distances, with unwrapped coordinates kept so molecules never break across the box; a cutoff longer than half the box is refused</li>
             <li>Bond constraints (RATTLE): keep the bonds to hydrogen at their length and run with 1 fs instead of 0.5 fs time steps, half the quantum calculations</li>
@@ -107,6 +108,7 @@
             <li><code>gqteaMD run water.xyz --dt-fs 0.5 --time-fs 100 --force-provider xtb</code>: a run straight from an XYZ file</li>
             <li>Restart files at a chosen interval; resume from <code>RESTART</code>, or from the last <code>GEOMETRY</code> snapshot</li>
             <li><code>gqteaMD ensemble input.toml --runs 8 --parallel 4</code>: the same input with eight seeds, four at a time, and a summary of how the runs differ</li>
+            <li>Ready-made NPT inputs in <code>examples/</code>: liquid argon, flexible TIP3P water and OPLS-AA ethane, with the scripts that build their starting boxes</li>
             <li>The Windows input builder of gqteaWinToga writes the TOML files</li>
           </ul>
         </div>
@@ -115,7 +117,7 @@
           <p class="panel-lead">Plain-text files any viewer or script can read.</p>
           <ul class="tool-list">
             <li>An XYZ trajectory with positions and velocities, unwrapped or wrapped into the box</li>
-            <li>An energy log: potential, kinetic and total energy, temperature and CPU time per step</li>
+            <li>An energy log: potential, kinetic and total energy, temperature and CPU time per step; the conserved energy with a thermostat or barostat; volume, pressure and density in NPT or with <code>log_pressure = true</code></li>
             <li><code>GEOMETRY</code>: the latest positions, velocities and forces, rewritten every step</li>
             <li>Optional velocity and force trajectories, and the provider's own files kept per step (Gaussian inputs and logs, xtb executable outputs)</li>
           </ul>
@@ -227,7 +229,60 @@ log_interval = 1</code></pre>
     </div>
   </section>
 
-  <section id="commands" class="section section-alt">
+  <section id="npt" class="section section-alt">
+    <div class="wrap feature-grid">
+      <div class="feature-text">
+        <p class="feature-tag">New in 0.12: NPT and a classical force field</p>
+        <h2>Liquids at constant pressure</h2>
+        <p>With <code>barostat = "c-rescale"</code> the box follows a target pressure, and the classical provider runs liquids with published fixed-charge parameters, written by atom type in the input. The excerpt on the right is from <code>examples/classical_ethane_opls_npt.toml</code>: 125 OPLS-AA ethane molecules at 184 K and 1 bar.</p>
+        <ul class="feature-list">
+          <li><b>Close to experiment.</b> OPLS-AA ethane settles at 0.540 &plusmn; 0.008 g/cm<sup>3</sup> (experiment: about 0.54), liquid argon at 1.405 &plusmn; 0.017 g/cm<sup>3</sup> (experiment: 1.395), flexible TIP3P water at 1.011 &plusmn; 0.007 g/cm<sup>3</sup> (real water: 0.997). Mean &plusmn; standard deviation of the logged values.</li>
+          <li><b>Parameters by atom type.</b> Bonds are detected or listed; angles, dihedrals and impropers follow from the bonds and are looked up by type, with <code>X</code> wildcards. Write the values as published, in kcal/mol or kJ/mol.</li>
+          <li><b>Equilibrate with Langevin.</b> A global thermostat can leave flexible molecules started from a lattice with hot translation and rotation and cold vibrations for tens of picoseconds, while the temperature reads right. With Bussi the ethane box came out a fifth too light (0.427 g/cm<sup>3</sup>). The Langevin thermostat shares the energy evenly.</li>
+          <li><b>Still checkable.</b> In NPT the logged <code>conserved_eV</code> also counts the barostat's work and heat; with <code>lj_cutoff_mode = "shift"</code> the Lennard-Jones energy is continuous at the cutoff, so molecular boxes keep their energy in NVE (27 ethanes: a drift of 1.2e-5 eV/ps).</li>
+        </ul>
+        <p><a href="manual.html#barostat-npt-pressure-control">The barostat</a> &middot; <a href="manual.html#10-classical-force-provider">The classical force field</a> &middot; <a href="manual.html#force-field-tables-by-atom-type">Tables by atom type</a></p>
+      </div>
+
+      <figure class="feature-figure input-sample input-excerpt">
+<pre><code># Abridged from examples/classical_ethane_opls_npt.toml
+[dynamics]
+timestep_fs = 1.0
+temperature_K = 184.0
+thermostat = "langevin"
+thermostat_tau_fs = 100.0
+barostat = "c-rescale"
+pressure_bar = 1.0
+
+[constraints]
+h_bonds = true
+
+[force_provider]
+type = "classical"
+energy_unit = "kcal/mol"
+atom_types = { repeat = ["CT", "CT", "HC", "HC", "HC", "HC", "HC", "HC"] }
+detect_bonds = true
+combining_rule = "geometric"
+cutoff_angstrom = 10.0
+coulomb = "dsf"
+type_charges = { CT = -0.18, HC = 0.06 }
+
+[force_provider.lennard_jones.CT]
+epsilon = 0.066
+sigma_angstrom = 3.5
+
+[force_provider.angle_types."HC-CT-HC"]
+k = 66.0  # 2 x 33.0
+theta0 = 107.8
+
+[force_provider.dihedral_types."HC-CT-CT-HC"]
+opls = [0.0, 0.0, 0.300, 0.0]</code></pre>
+        <figcaption>Part of the ethane input: Langevin thermostat and C-rescale barostat, C-H bonds constrained, OPLS-AA parameters by atom type in kcal/mol. OPLS lists K for K (x - x<sub>0</sub>)<sup>2</sup> and gqteaMD uses &frac12; k (x - x<sub>0</sub>)<sup>2</sup>, so k = 2K. The full file adds the other types, the 1-4 scales and the output.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="commands" class="section">
     <div class="wrap">
       <h2>Choosing the forces</h2>
       <p class="section-intro">The same input runs with any provider. Pick by what you need to see, and by what you can afford per step.</p>
@@ -249,14 +304,14 @@ log_interval = 1</code></pre>
         </article>
         <article class="card">
           <h3>Classical and harmonic</h3>
-          <p>Your own harmonic bonds and Lennard-Jones parameters, or a test potential, for teaching and for checking a setup before a costly run.</p>
+          <p>A fixed-charge force field with published or your own parameters (OPLS-AA, AMBER-style, TIP3P) by atom type, for liquids and molecular boxes in NVT and NPT. Bonds cannot break, and there is no Ewald sum. The <code>harmonic</code> test potential checks a setup before a costly run.</p>
           <p class="card-link"><a href="manual.html#10-classical-force-provider">Manual</a></p>
         </article>
       </div>
     </div>
   </section>
 
-  <section id="checked" class="section">
+  <section id="checked" class="section section-alt">
     <div class="wrap">
       <h2>How it was checked</h2>
       <p class="section-intro">gqteaMD is research software at version 0.12. Each result below is marked by how it was checked, and the numbers are the measured differences, not the test bounds.</p>
@@ -303,13 +358,35 @@ log_interval = 1</code></pre>
           </ul>
           <p class="card-link"><a href="manual.html#14-gaussian-force-provider">Manual</a></p>
         </article>
+        <article class="card">
+          <h3>Classical force field</h3>
+          <ul class="result-list">
+            <li>Forces against finite differences of the energy: OPLS-AA ethane torsions with the molecule split across a box face within 5.4e-11 eV/&#8491;, an improper within 1.7e-9 eV/&#8491;, a TIP3P water dimer with plain and with damped shifted-force Coulomb within 1.9e-9 eV/&#8491; <span class="badge badge-test">Test</span></li>
+            <li>The eclipsed minus staggered torsion energy of ethane equals 9 V<sub>3</sub> to machine precision <span class="badge badge-test">Test</span></li>
+            <li>An independent implementation of OPLS-AA, written from the published energy expression, on a 125-molecule ethane box: total energy 42.3163 against 42.3162 kcal/mol, every term the same, and the same molecular pressure, 280.83 bar <span class="badge badge-report">Report</span></li>
+            <li>Damped shifted-force Coulomb against an Ewald sum on equilibrated TIP3P frames: Coulomb pressures within about 50 bar of about -29,500 bar <span class="badge badge-report">Report</span></li>
+            <li>NVE: 8 flexible TIP3P waters, 2000 steps of 0.25 fs, total energy within 1.1 meV; 27 OPLS-AA ethanes in a periodic box with the shifted cutoff, 400 steps of 0.5 fs, within 1.7 meV <span class="badge badge-test">Test</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#10-classical-force-provider">Manual</a></p>
+        </article>
+        <article class="card">
+          <h3>Pressure and NPT</h3>
+          <ul class="result-list">
+            <li>The virial against the derivative of the energy with respect to the box lengths (a TIP3P box with damped shifted-force Coulomb; ethane torsions and an improper across a box face): relative differences from 1.5e-10 to 2.7e-9 <span class="badge badge-test">Test</span></li>
+            <li>An ideal gas under the C-rescale barostat samples the exact NPT volume distribution: mean volume 1.04 times (N + 1) kT / P<sub>0</sub> for N = 4 (0.94 to 1.08 over six seeds) <span class="badge badge-test">Test</span></li>
+            <li>A dilute Lennard-Jones gas follows its second virial coefficient; a resumed NPT run continues bit for bit <span class="badge badge-test">Test</span></li>
+            <li>Densities at 1 bar (mean &plusmn; standard deviation of the logged values): liquid argon 1.405 &plusmn; 0.017 g/cm<sup>3</sup> (experiment 1.395), OPLS-AA ethane 0.540 &plusmn; 0.008 (experiment about 0.54), flexible TIP3P water 1.011 &plusmn; 0.007 <span class="badge badge-report">Report</span></li>
+          </ul>
+          <p class="card-link"><a href="manual.html#barostat-npt-pressure-control">Manual</a></p>
+        </article>
       </div>
 
       <aside id="limits" class="limits" aria-labelledby="limits-title">
         <h3 id="limits-title">Known limitations</h3>
         <ul>
           <li>xTB and Gaussian see an isolated molecule or cluster: there is no periodic quantum calculation, so no condensed phase with xTB or Gaussian forces.</li>
-          <li>No constraints other than fixed bond lengths, and no thermostats other than Bussi, Nose-Hoover chains and Langevin. The classical provider has no dihedral or Coulomb terms; UFF covers a subset of atom types, without aromatic typing.</li>
+          <li>No constraints other than fixed bond lengths (no rigid water), and no thermostats other than Bussi, Nose-Hoover chains and Langevin. UFF covers a subset of atom types, without aromatic typing.</li>
+          <li>Classical Coulomb is plain or damped shifted-force: there is no Ewald or PME sum. Force-field parameters are written in the TOML file; GROMACS and AMBER topology files cannot be read yet. Boxes are orthorhombic, and the barostat scales them isotropically.</li>
           <li>The xtb 6.7.1 of the environment (required by xtb-python) gives wrong GFN2-xTB and GFN1-xTB forces for an atom pair exactly along a Cartesian axis; it matters at most for the first step of such a starting geometry (fixed in xtb 6.8.0).</li>
           <li>One process at a time: forces are not computed in parallel by gqteaMD itself (Gaussian and xTB use their own threads). Linux only.</li>
         </ul>
@@ -318,7 +395,7 @@ log_interval = 1</code></pre>
     </div>
   </section>
 
-  <section id="install" class="section section-alt">
+  <section id="install" class="section">
     <div class="wrap install-grid">
       <div>
         <h2>Install</h2>
@@ -366,11 +443,11 @@ python -m pytest</code></pre>
     </div>
   </section>
 
-  <section id="docs" class="section">
+  <section id="docs" class="section section-alt">
     <div class="wrap docs-grid">
       <div>
         <h2>Learn to use it</h2>
-        <p>The <a href="manual.html">user manual</a> describes the installation on Linux and WSL, every input section and force provider, the thermostat, the output and restart files, and what to do when something goes wrong.</p>
+        <p>The <a href="manual.html">user manual</a> describes the installation on Linux and WSL, every input section and force provider, the thermostats and the barostat, the output and restart files, and what to do when something goes wrong.</p>
         <p class="download-links"><a href="manual.html">Read the manual online</a> · <a href="USER_MANUAL.md" download>Download it as Markdown (USER_MANUAL.md)</a></p>
         <p>New to molecular dynamics or to the program? The <a href="student-guide.html">usage guide for students</a> walks through a first run and lists what to check before a result goes into a report or thesis.</p>
         <p>Found a bug or have a request? <a href="https://github.com/AdemirCamargo57/gqteaMD/issues">Open an issue on GitHub</a>.</p>

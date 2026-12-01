@@ -19,7 +19,8 @@ on any other platform. The environment is conda (conda-forge) — `environment.y
 (dev, loose) and `environment.lock.txt` (exact linux-64, tested in CI). Python
 3.12; numpy, scipy, cclib, ase, the `xtb` executable and xtb-python all come from conda.
 Gaussian 16 is external (in WSL: `/usr/local/g16`, sourced from `~/.bashrc`).
-Developer details: [docs/development.md](docs/development.md).
+Developer details: [docs/development.md](docs/development.md). Remaining gaps, owner decisions
+and next steps: [ROADMAP.md](ROADMAP.md) (keep it current when an item is done or decided).
 
 ## Commands
 
@@ -30,7 +31,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 502 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 503 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
