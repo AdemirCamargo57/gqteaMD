@@ -113,3 +113,61 @@ def test_nonzero_total_charge_prints_a_note(capsys):
     config["type_charges"] = {"OW": -0.8, "HW": 0.417}
     build_classical_provider(config, SYMBOLS)
     assert "Note: the classical charges sum to +0.068000 e, not zero" in capsys.readouterr().err
+
+
+def test_old_keys_stay_in_ev_whatever_the_energy_unit():
+    config = _tip3p("kcal/mol")
+    del config["detect_bonds"]
+    config["bonds"] = [{"atoms": [0, 1], "k_ev_per_angstrom2": 45.0, "r0_angstrom": 0.96}]
+    config["bond_types"] = {"OW-HW": {"k_ev_per_angstrom2": 40.0, "r0_angstrom": 0.95}}
+    config["lennard_jones"] = {"OW": {"epsilon_ev": 0.0067, "sigma_angstrom": 3.15}}
+    provider = build_classical_provider(config, SYMBOLS)
+    assert provider.bonds[0].k_ev_per_angstrom2 == 45.0 and provider.bonds[0].r0_angstrom == 0.96
+    assert provider.type_tables.bond("OW", "HW") == (40.0, 0.95)
+    assert provider.lennard_jones["OW"].epsilon_ev == 0.0067
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"bonds": [{"atoms": [0, 1], "k": 1.0, "r0": 1.0, "r0_angstrom": 1.0}]}, "give r0 or r0_angstrom, not both"),
+        ({"angle_types": {"HW-OW-HW": {"k": 1.0, "theta0": 100.0}, "HW-OW-OW": {"k": 1.0, "theta0": 100.0},
+                          "OW-OW-HW": {"k": 1.0, "theta0": 100.0}}}, "Classical angle_types has both"),
+        ({"angle_types": {"HW-OW": {"k": 1.0, "theta0": 100.0}}}, 'Classical angle_types key "HW-OW" must name three'),
+        ({"charges": [0.0] * 5, "type_charges": None}, "Classical charges length must match the number of atoms"),
+        ({"lennard_jones": {"OW": {"sigma_angstrom": 3.0}}}, "Classical lennard_jones.OW needs epsilon or epsilon_ev"),
+        ({"lennard_jones": {"OW": {"epsilon": 0.1}}}, "Classical lennard_jones.OW needs sigma_angstrom"),
+        ({"atom_types": {"repeat": "OW"}}, r"Classical atom_types must be a list or \{ repeat"),
+        ({"bond_types": {"OW-HW": 1.0}}, 'Classical bond_types."OW-HW" must be a table'),
+        ({"angle_types": 1.0}, "Classical angle_types must be a table"),
+        ({"lennard_jones": {"OW": 1.0}}, "Classical lennard_jones.OW must be a table"),
+    ],
+)
+def test_more_malformed_tables_are_refused(change, message):
+    config = _tip3p()
+    config.update(change)
+    if config.get("type_charges", 0) is None:
+        del config["type_charges"]
+    with pytest.raises(ValueError, match=message):
+        build_classical_provider(config, SYMBOLS)
+
+
+def test_angle_types_in_both_directions_are_refused_directly():
+    config = _tip3p()
+    config["angle_types"] = {"HW-OW-NA": {"k": 1.0, "theta0": 100.0}, "NA-OW-HW": {"k": 1.0, "theta0": 100.0}}
+    with pytest.raises(ValueError, match="Classical angle_types has both HW-OW-NA and NA-OW-HW"):
+        build_classical_provider(config, SYMBOLS)
+
+
+def test_legacy_exclude_bonded_string_is_parsed():
+    config = {"type": "classical", "exclude_bonded": "false"}
+    assert build_classical_provider(config, SYMBOLS).exclude_bonded is False
+
+
+def test_neutral_charges_print_no_note_and_per_atom_charges_pass_through(capsys):
+    config = _tip3p()
+    del config["type_charges"]
+    config["charges"] = [-0.834, 0.417, 0.417, -0.5, 0.25, 0.25]
+    provider = build_classical_provider(config, SYMBOLS)
+    assert list(provider.charges) == [-0.834, 0.417, 0.417, -0.5, 0.25, 0.25]
+    assert "Note:" not in capsys.readouterr().err

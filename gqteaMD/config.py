@@ -24,7 +24,6 @@ def config_bool(value: object) -> bool:
     return bool(value)
 
 
-
 def load_config(path: str | Path) -> dict:
     """Load a TOML configuration file into a plain dictionary."""
     with Path(path).open("rb") as handle:

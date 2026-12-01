@@ -50,6 +50,8 @@ def _atom_types(provider_config: dict, symbols: list[str]) -> list[str]:
     if isinstance(value, dict):
         if set(value) != {"repeat"}:
             raise ValueError("Classical atom_types must be a list or { repeat = [...] }")
+        if not isinstance(value["repeat"], (list, tuple)):
+            raise ValueError("Classical atom_types must be a list or { repeat = [...] }")
         pattern = [str(name) for name in value["repeat"]]
         n = len(symbols)
         if not pattern or n % len(pattern) != 0:
@@ -96,6 +98,13 @@ def _bonds(
     return bonds, pairs
 
 
+def _table(value: object, name: str) -> dict:
+    """Return ``value`` if it is a TOML table, else raise a ValueError naming ``name``."""
+    if not isinstance(value, dict):
+        raise ValueError(f"Classical {name} must be a table")
+    return value
+
+
 def _type_names(table_name: str, key: str, count: int) -> tuple[str, ...]:
     """Split ``"A-B"`` / ``"A-B-C"`` into atom type names, checking the count."""
     names = tuple(part.strip() for part in key.split("-"))
@@ -118,7 +127,8 @@ def _check_not_both_directions(table_name: str, seen: dict, names: tuple[str, ..
 def _bond_types(provider_config: dict, energy_scale: float) -> dict[tuple[str, str], tuple[float, float]]:
     """Read ``bond_types."A-B"`` as (k in eV/A^2, r0 in A)."""
     table: dict[tuple[str, str], tuple[float, float]] = {}
-    for key, params in provider_config.get("bond_types", {}).items():
+    for key, params in _table(provider_config.get("bond_types", {}), "bond_types").items():
+        params = _table(params, f'bond_types."{key}"')
         names = _type_names("bond_types", key, 2)
         _check_not_both_directions("bond_types", table, names)
         what = f'Classical bond_types."{key}"'
@@ -137,7 +147,8 @@ def _angle_types(
     if "angle_types" not in provider_config:
         return None
     table: dict[tuple[str, str, str], tuple[float, float]] = {}
-    for key, params in provider_config["angle_types"].items():
+    for key, params in _table(provider_config["angle_types"], "angle_types").items():
+        params = _table(params, f'angle_types."{key}"')
         names = _type_names("angle_types", key, 3)
         _check_not_both_directions("angle_types", table, names)
         if "k" not in params or "theta0" not in params:
@@ -149,10 +160,13 @@ def _angle_types(
 def _lj_types(provider_config: dict, energy_scale: float) -> dict[str, LennardJonesType]:
     """Read ``lennard_jones.<type>`` with epsilon in the file's unit or epsilon_ev."""
     types: dict[str, LennardJonesType] = {}
-    for name, params in provider_config.get("lennard_jones", {}).items():
+    for name, params in _table(provider_config.get("lennard_jones", {}), "lennard_jones").items():
+        params = _table(params, f"lennard_jones.{name}")
         epsilon = _pick(params, "epsilon", "epsilon_ev", f"Classical lennard_jones.{name}", energy_scale)
         if epsilon is None:
             raise ValueError(f"Classical lennard_jones.{name} needs epsilon or epsilon_ev")
+        if "sigma_angstrom" not in params:
+            raise ValueError(f"Classical lennard_jones.{name} needs sigma_angstrom")
         types[name] = LennardJonesType(epsilon_ev=epsilon, sigma_angstrom=float(params["sigma_angstrom"]))
     return types
 
