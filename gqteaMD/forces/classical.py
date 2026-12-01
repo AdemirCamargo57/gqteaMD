@@ -11,8 +11,20 @@ from gqteaMD.core.state import State, System
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.geometry import harmonic_angles, harmonic_bonds
 from gqteaMD.forces.neighbors import VerletList
-from gqteaMD.forces.nonbonded import pair_keys
-from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, pair_displacements, reduce_pairs
+from gqteaMD.forces.nonbonded import (
+    COULOMB_METHODS,
+    NONBONDED_EXCLUSION_POLICIES,
+    NonbondedPairs,
+    coulomb_energy,
+    excluded_pairs,
+    one_four_pairs,
+    pair_keys,
+    select_pairs,
+)
+from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, reduce_pairs
+from gqteaMD.forces.topology import generate_angles, generate_torsions
+
+COMBINING_RULES = {"lorentz-berthelot", "geometric"}
 
 
 @dataclass(frozen=True)
@@ -59,7 +71,16 @@ class LennardJonesType:
 
 
 class ClassicalForceProvider:
-    """Harmonic bonds and angles plus Lennard-Jones nonbonded interactions."""
+    """Harmonic bonds and angles plus Lennard-Jones and Coulomb nonbonded interactions.
+
+    Two modes, chosen by ``nonbonded_exclusions``. ``None`` is the legacy mode: ``exclude_bonded``
+    drops the 1-2 pairs (or nothing), every other pair is a full LJ pair, no 1-4 scaling. A policy
+    name (``none``, ``exclude_12``, ``exclude_12_13``) is the force-field mode: pairs are excluded
+    by that policy over the whole bond graph (``exclude_bonded`` is ignored), and the 1-4 pairs
+    (ends of a torsion) count ``lj_14_scale`` and ``electrostatic_14_scale`` times. Electrostatics
+    (plain 1/r or damped shifted force) is on exactly when ``charges`` is given. LJ pair sigma
+    follows ``combining_rule``; pair epsilon is always the geometric mean.
+    """
 
     def __init__(
         self,
@@ -72,6 +93,13 @@ class ClassicalForceProvider:
         neighbor_skin_angstrom: float = 2.0,
         tail_correction: bool = False,
         angles: list[HarmonicAngle] | None = None,
+        charges: list[float] | None = None,
+        coulomb: str = "plain",
+        dsf_alpha_per_angstrom: float = 0.2,
+        combining_rule: str = "lorentz-berthelot",
+        nonbonded_exclusions: str | None = None,
+        lj_14_scale: float = 0.5,
+        electrostatic_14_scale: float = 0.5,
     ):
         """Store force-field parameters, check them, and set up the nonbonded pair tables."""
         self.atom_types = list(atom_types)
@@ -83,6 +111,14 @@ class ClassicalForceProvider:
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
         self.tail_correction = bool(tail_correction)
         self.angles = list(angles or [])
+        self.charges = None if charges is None else np.array(charges, dtype=float)
+        self.electrostatics = charges is not None
+        self.coulomb = str(coulomb).strip().lower()
+        self.dsf_alpha_per_angstrom = float(dsf_alpha_per_angstrom)
+        self.combining_rule = str(combining_rule).strip().lower()
+        self.nonbonded_exclusions = None if nonbonded_exclusions is None else str(nonbonded_exclusions).strip().lower()
+        self.lj_14_scale = float(lj_14_scale)
+        self.electrostatic_14_scale = float(electrostatic_14_scale)
         self._topology: ClassicalTopology | None = None
         self._bond_index = np.empty((0, 2), dtype=int)
         self._angle_index = np.empty((0, 3), dtype=int)
@@ -93,6 +129,22 @@ class ClassicalForceProvider:
             raise ValueError("Classical tail_correction requires cutoff_angstrom")
         if self.neighbor_skin_angstrom < 0.0:
             raise ValueError("Classical neighbor_skin_angstrom must be non-negative")
+        if self.coulomb not in COULOMB_METHODS:
+            raise ValueError(f"Classical coulomb must be one of {sorted(COULOMB_METHODS)}")
+        if self.coulomb == "dsf" and self.cutoff_angstrom is None:
+            raise ValueError('Classical coulomb = "dsf" requires cutoff_angstrom')
+        if self.dsf_alpha_per_angstrom < 0.0:
+            raise ValueError("Classical dsf_alpha_per_angstrom must be non-negative")
+        if self.combining_rule not in COMBINING_RULES:
+            raise ValueError(f"Classical combining_rule must be one of {sorted(COMBINING_RULES)}")
+        if self.nonbonded_exclusions is not None and self.nonbonded_exclusions not in NONBONDED_EXCLUSION_POLICIES:
+            raise ValueError(f"Classical nonbonded_exclusions must be one of {sorted(NONBONDED_EXCLUSION_POLICIES)}")
+        if self.lj_14_scale < 0.0:
+            raise ValueError("Classical lj_14_scale must be non-negative")
+        if self.electrostatic_14_scale < 0.0:
+            raise ValueError("Classical electrostatic_14_scale must be non-negative")
+        if self.charges is not None and self.charges.shape != (len(self.atom_types),):
+            raise ValueError("Classical charges length must match the number of atoms")
         for angle in self.angles:
             if len({angle.atom_i, angle.atom_j, angle.atom_k}) < 3:
                 raise ValueError("Classical angle atoms must be distinct")
@@ -117,7 +169,7 @@ class ClassicalForceProvider:
         type_epsilon = np.array([self.lennard_jones[t].epsilon_ev for t in lj_types])
         type_sigma = np.array([self.lennard_jones[t].sigma_angstrom for t in lj_types])
         self._tail_epsilon = np.sqrt(np.outer(type_epsilon, type_epsilon))
-        self._tail_sigma = 0.5 * np.add.outer(type_sigma, type_sigma)
+        self._tail_sigma = self._mix_sigma(type_sigma[:, None], type_sigma[None, :])
         self._neighbor_list = (
             VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
             if self.use_neighbor_list and self.cutoff_angstrom is not None
@@ -147,7 +199,15 @@ class ClassicalForceProvider:
         )
         forces += angle_forces
         virial += angle_virial
-        lj_energy = self._compute_lennard_jones(system, state, forces, virial)
+        pairs = self._nonbonded_pairs(system, state, topology)
+        lj_energy = self._compute_lennard_jones(system, state, forces, virial, pairs)
+        electrostatic_energy = 0.0
+        if self.electrostatics:
+            electrostatic_energy, coulomb_forces, coulomb_virial = coulomb_energy(
+                system.natoms, pairs, self.charges, self.coulomb, self.dsf_alpha_per_angstrom, self.cutoff_angstrom
+            )
+            forces += coulomb_forces
+            virial += coulomb_virial
         tail_energy = 0.0
         if self.tail_correction:
             volume = system.cell.volume
@@ -155,7 +215,7 @@ class ClassicalForceProvider:
                 self._tail_counts, self._tail_epsilon, self._tail_sigma, self.cutoff_angstrom, volume
             )
             virial += tail_pressure * volume * np.eye(3)
-        energy = bond_energy + angle_energy + lj_energy + tail_energy
+        energy = bond_energy + angle_energy + lj_energy + electrostatic_energy + tail_energy
         return ForceResult(
             energy=energy,
             forces=forces,
@@ -166,7 +226,11 @@ class ClassicalForceProvider:
                 "bond_count": len(topology.bonds),
                 "angle_count": len(topology.angles),
                 "lennard_jones_energy": lj_energy,
+                "electrostatic_energy": electrostatic_energy,
                 "tail_energy": tail_energy,
+                "coulomb": self.coulomb,
+                "combining_rule": self.combining_rule,
+                "nonbonded_exclusions": "legacy" if self.nonbonded_exclusions is None else self.nonbonded_exclusions,
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
                 "neighbor_pair_count": self._neighbor_pair_count(system),
@@ -211,7 +275,13 @@ class ClassicalForceProvider:
             for atom in (angle.atom_i, angle.atom_j, angle.atom_k):
                 _validate_atom_index(atom, natoms)
         bonds = tuple((bond.atom_i, bond.atom_j) for bond in self.bonds)
-        excluded = pair_keys(bonds, natoms) if self.exclude_bonded else np.array([], dtype=np.int64)
+        if self.nonbonded_exclusions is None:
+            excluded = pair_keys(bonds, natoms) if self.exclude_bonded else np.array([], dtype=np.int64)
+            one_four = np.array([], dtype=np.int64)
+        else:
+            angle_triples = generate_angles(natoms, list(bonds), label="Classical")
+            excluded = pair_keys(excluded_pairs(self.nonbonded_exclusions, bonds, angle_triples), natoms)
+            one_four = pair_keys(one_four_pairs(generate_torsions(natoms, list(bonds), label="Classical")), natoms)
         return ClassicalTopology(
             bonds=bonds,
             bond_k=np.array([bond.k_ev_per_angstrom2 for bond in self.bonds], dtype=float),
@@ -220,33 +290,48 @@ class ClassicalForceProvider:
             angle_k=np.array([angle.k_ev_per_rad2 for angle in self.angles], dtype=float),
             angle_theta0=np.array([angle.theta0_rad for angle in self.angles], dtype=float),
             excluded_keys=excluded,
-            one_four_keys=np.array([], dtype=np.int64),
+            one_four_keys=one_four,
         )
 
-    def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray,
-                               virial: np.ndarray | None = None) -> float:
-        """Accumulate Lennard-Jones nonbonded energy and forces (vectorized over pairs)."""
-        natoms = system.natoms
+    def _nonbonded_pairs(self, system: System, state: State, topology: ClassicalTopology) -> NonbondedPairs:
+        """The candidate pairs within the cutoff that LJ or Coulomb counts, with their scales."""
         if self._neighbor_list is not None:
             i, j = self._neighbor_list.pairs(system.cell, state.positions)
         else:
-            i, j = np.triu_indices(natoms, k=1)
-        keep = self._has_lj[i] & self._has_lj[j]
-        excluded_keys = self._ensure_topology(system, state).excluded_keys
-        if excluded_keys.size:
-            keep &= ~np.isin(i.astype(np.int64) * natoms + j, excluded_keys)
-        i, j = i[keep], j[keep]
-        d = pair_displacements(system.cell, state.positions, i, j)
-        distance2 = np.einsum("pk,pk->p", d, d)
-        if np.any(distance2 == 0.0):
-            raise ValueError("Classical Lennard-Jones pair has zero atom-atom distance")
-        if self.cutoff_angstrom is not None:
-            inside = distance2 <= self.cutoff_angstrom**2
-            i, j, d = i[inside], j[inside], d[inside]
+            i, j = np.triu_indices(system.natoms, k=1)
+        legacy = self.nonbonded_exclusions is None
+        return select_pairs(
+            system.cell, state.positions, i, j,
+            excluded_keys=topology.excluded_keys, one_four_keys=topology.one_four_keys,
+            lj_14_scale=1.0 if legacy else self.lj_14_scale,
+            coulomb_14_scale=1.0 if legacy else self.electrostatic_14_scale,
+            electrostatics=self.electrostatics, cutoff=self.cutoff_angstrom, label="Classical",
+            lj_atoms=self._has_lj,
+        )
+
+    def _mix_sigma(self, sigma_i: np.ndarray, sigma_j: np.ndarray) -> np.ndarray:
+        """The pair sigma by the combining rule."""
+        if self.combining_rule == "geometric":
+            return np.sqrt(sigma_i * sigma_j)
+        return 0.5 * (sigma_i + sigma_j)
+
+    def _compute_lennard_jones(self, system: System, state: State, forces: np.ndarray,
+                               virial: np.ndarray | None = None,
+                               pairs: NonbondedPairs | None = None) -> float:
+        """Accumulate Lennard-Jones nonbonded energy and forces (vectorized over pairs).
+
+        Without ``pairs`` the pair selection is done here.
+        """
+        if pairs is None:
+            pairs = self._nonbonded_pairs(system, state, self._ensure_topology(system, state))
+        use = pairs.lj_scale != 0.0
+        i, j, d, scale = pairs.i[use], pairs.j[use], pairs.d[use], pairs.lj_scale[use]
         epsilon = np.sqrt(self._epsilon[i] * self._epsilon[j])
-        sigma = 0.5 * (self._sigma[i] + self._sigma[j])
+        sigma = self._mix_sigma(self._sigma[i], self._sigma[j])
         pair_energy, pair_force = lennard_jones_12_6(d, epsilon, sigma)
-        energy, pair_forces, pair_virial = reduce_pairs(natoms, i, j, d, pair_energy, pair_force)
+        energy, pair_forces, pair_virial = reduce_pairs(
+            system.natoms, i, j, d, scale * pair_energy, scale[:, None] * pair_force
+        )
         forces += pair_forces
         if virial is not None:
             virial += pair_virial

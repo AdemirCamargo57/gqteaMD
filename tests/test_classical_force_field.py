@@ -84,3 +84,136 @@ def test_angle_atom_index_out_of_range_is_raised_on_the_first_force_call():
     provider = ClassicalForceProvider(["OW", "HW", "HW"] * 2, [], {}, angles=[HarmonicAngle(1, 0, 6, 1.0, 1.0)])
     with pytest.raises(ValueError, match="Classical atom index out of range: 6"):
         provider.compute(system, state)
+
+
+from gqteaMD.forces.pair_kernels import coulomb_dsf, coulomb_plain, lennard_jones_12_6
+
+TIP3P_CHARGES = [-0.834, 0.417, 0.417] * 2
+TIP3P_LJ = {"OW": LennardJonesType(0.0066, 3.1507)}
+
+
+def _chain_provider(**options):
+    """A 5-atom chain 0-1-2-3-4 with LJ on every atom and charges."""
+    types = ["A", "B", "A", "B", "A"]
+    bonds = [HarmonicBond(k, k + 1, 10.0, 1.5) for k in range(4)]
+    lj = {"A": LennardJonesType(0.01, 2.0), "B": LennardJonesType(0.02, 3.0)}
+    return ClassicalForceProvider(types, bonds, lj, charges=[0.3, -0.2, 0.1, -0.4, 0.2], **options)
+
+
+def _chain_state():
+    return _state([[1.0 + 1.5 * k, 2.0 + 0.4 * (k % 2), 3.0 + 0.1 * k] for k in range(5)])
+
+
+def test_force_field_mode_excludes_12_13_and_scales_14():
+    """Only (0,3), (1,4) [1-4, scaled] and (0,4) [full] interact; LB mixing."""
+    system = System(["X"] * 5, np.ones(5), Cell(30.0, 30.0, 30.0))
+    state = _chain_state()
+    provider = _chain_provider(nonbonded_exclusions="exclude_12_13", lj_14_scale=0.5, electrostatic_14_scale=0.25)
+    result = provider.compute(system, state)
+    eps = {"A": 0.01, "B": 0.02}
+    sig = {"A": 2.0, "B": 3.0}
+    types, q = ["A", "B", "A", "B", "A"], [0.3, -0.2, 0.1, -0.4, 0.2]
+    lj_expected = coulomb_expected = 0.0
+    for (a, b), (lj_scale, q_scale) in {(0, 3): (0.5, 0.25), (1, 4): (0.5, 0.25), (0, 4): (1.0, 1.0)}.items():
+        d = (state.positions[a] - state.positions[b])[None, :]
+        e_lj, _ = lennard_jones_12_6(d, np.array([np.sqrt(eps[types[a]] * eps[types[b]])]),
+                                     np.array([0.5 * (sig[types[a]] + sig[types[b]])]))
+        e_q, _ = coulomb_plain(d, np.array([q[a] * q[b]]))
+        lj_expected += lj_scale * float(e_lj[0])
+        coulomb_expected += q_scale * float(e_q[0])
+    assert result.metadata["lennard_jones_energy"] == pytest.approx(lj_expected, rel=1e-12)
+    assert result.metadata["electrostatic_energy"] == pytest.approx(coulomb_expected, rel=1e-12)
+    assert result.metadata["nonbonded_exclusions"] == "exclude_12_13"
+
+
+def test_geometric_combining_rule():
+    system = System(["X"] * 5, np.ones(5), Cell(30.0, 30.0, 30.0))
+    state = _chain_state()
+    lb = _chain_provider(nonbonded_exclusions="none", lj_14_scale=1.0, electrostatic_14_scale=1.0)
+    geo = _chain_provider(nonbonded_exclusions="none", lj_14_scale=1.0, electrostatic_14_scale=1.0,
+                          combining_rule="geometric")
+    types = ["A", "B", "A", "B", "A"]
+    expected = 0.0  # only mixed A-B pairs differ between the two rules
+    for a in range(5):
+        for b in range(a + 1, 5):
+            if types[a] == types[b]:
+                continue
+            d = (state.positions[a] - state.positions[b])[None, :]
+            e_lb, _ = lennard_jones_12_6(d, np.array([np.sqrt(0.01 * 0.02)]), np.array([2.5]))
+            e_geo, _ = lennard_jones_12_6(d, np.array([np.sqrt(0.01 * 0.02)]), np.array([np.sqrt(6.0)]))
+            expected += float(e_geo[0] - e_lb[0])
+    difference = geo.compute(system, state).metadata["lennard_jones_energy"] - lb.compute(system, state).metadata["lennard_jones_energy"]
+    assert difference == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("coulomb", ["plain", "dsf"])
+def test_water_dimer_forces_match_finite_differences(coulomb):
+    system, state = _two_waters()
+    bonds, angles = _water_bonds_and_angles()
+    provider = ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, TIP3P_LJ, angles=angles, charges=TIP3P_CHARGES,
+                                      coulomb=coulomb, cutoff_angstrom=9.0, nonbonded_exclusions="exclude_12_13")
+    result = provider.compute(system, state)
+    assert result.metadata["electrostatic_energy"] != 0.0
+    np.testing.assert_allclose(result.forces, _numeric_forces(provider, system, state), rtol=1e-6, atol=1e-6)
+
+
+def test_dsf_matches_the_kernel_for_the_intermolecular_pairs():
+    system, state = _two_waters()
+    bonds, angles = _water_bonds_and_angles()
+    provider = ClassicalForceProvider(["OW", "HW", "HW"] * 2, bonds, {}, angles=angles, charges=TIP3P_CHARGES,
+                                      coulomb="dsf", dsf_alpha_per_angstrom=0.2, cutoff_angstrom=9.0,
+                                      nonbonded_exclusions="exclude_12_13")
+    expected = 0.0
+    for a in range(3):
+        for b in range(3, 6):
+            d = system.cell.minimum_image_displacement(state.positions[a] - state.positions[b])[None, :]
+            e, _ = coulomb_dsf(d, np.array([TIP3P_CHARGES[a] * TIP3P_CHARGES[b]]), 0.2, 9.0)
+            expected += float(e[0])
+    assert provider.compute(system, state).metadata["electrostatic_energy"] == pytest.approx(expected, rel=1e-12)
+
+
+def _water_box(n_side=4, spacing=3.1, seed=3):
+    """n_side^3 randomly oriented waters on a grid (periodic)."""
+    rng = np.random.default_rng(seed)
+    blocks = []
+    for a in range(n_side):
+        for b in range(n_side):
+            for c in range(n_side):
+                q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                blocks.append((np.array([a, b, c]) + 0.5) * spacing + (WATER - WATER.mean(axis=0)) @ q.T)
+    box = n_side * spacing
+    positions = np.concatenate(blocks) % box
+    n = n_side**3
+    system = System(["O", "H", "H"] * n, np.array([15.999, 1.008, 1.008] * n), Cell(box, box, box))
+    bonds = [HarmonicBond(3 * m, 3 * m + h, 48.0, 0.9572) for m in range(n) for h in (1, 2)]
+    angles = [HarmonicAngle(3 * m + 1, 3 * m, 3 * m + 2, 4.3, np.radians(104.52)) for m in range(n)]
+    return system, _state(positions), bonds, angles, n
+
+
+def test_force_field_virial_matches_the_box_strain_derivative():
+    from virial_checks import strain_virial_diagonal
+
+    system, state, bonds, angles, n = _water_box()
+    provider = ClassicalForceProvider(["OW", "HW", "HW"] * n, bonds, TIP3P_LJ, angles=angles,
+                                      charges=[-0.834, 0.417, 0.417] * n, coulomb="dsf", cutoff_angstrom=6.0,
+                                      nonbonded_exclusions="exclude_12_13")
+    virial = provider.compute(system, state).virial
+    np.testing.assert_allclose(np.diag(virial), strain_virial_diagonal(provider, system, state), rtol=1e-6, atol=1e-7)
+    np.testing.assert_allclose(virial, virial.T, atol=1e-10)
+
+
+def test_nonbonded_options_are_checked():
+    with pytest.raises(ValueError, match='Classical coulomb = "dsf" requires cutoff_angstrom'):
+        ClassicalForceProvider(["A"], [], {}, charges=[0.0], coulomb="dsf")
+    with pytest.raises(ValueError, match="Classical coulomb must be one of"):
+        ClassicalForceProvider(["A"], [], {}, charges=[0.0], coulomb="ewald")
+    with pytest.raises(ValueError, match="Classical combining_rule must be one of"):
+        ClassicalForceProvider(["A"], [], {}, combining_rule="waldman")
+    with pytest.raises(ValueError, match="nonbonded_exclusions must be one of"):
+        ClassicalForceProvider(["A"], [], {}, nonbonded_exclusions="all")
+    with pytest.raises(ValueError, match="Classical lj_14_scale must be non-negative"):
+        ClassicalForceProvider(["A"], [], {}, nonbonded_exclusions="none", lj_14_scale=-1.0)
+    with pytest.raises(ValueError, match="Classical charges length must match the number of atoms"):
+        ClassicalForceProvider(["A", "A"], [], {}, charges=[0.1])
+    with pytest.raises(ValueError, match="Classical dsf_alpha_per_angstrom must be non-negative"):
+        ClassicalForceProvider(["A"], [], {}, charges=[0.0], coulomb="dsf", cutoff_angstrom=5.0, dsf_alpha_per_angstrom=-0.1)
