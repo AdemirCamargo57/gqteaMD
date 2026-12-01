@@ -867,9 +867,10 @@ parameters into the TOML file, as shown below. Rigid water (SETTLE) is not
 available; for water use <code>[constraints] h_bonds = true</code> and a flexible H-O-H
 angle.</p>
 <h3 id="simple-form-bonds-and-lennard-jones">Simple form (bonds and Lennard-Jones)</h3>
-<p>A table that uses none of the force-field keys listed under &quot;Force-field
-tables (by atom type)&quot; below is in legacy mode and works exactly as in earlier
-versions:</p>
+<p>A table that uses none of the keys <code>angle_types</code>, <code>charges</code>, <code>type_charges</code>,
+<code>nonbonded_exclusions</code>, <code>lj_14_scale</code> and <code>electrostatic_14_scale</code> is in legacy
+mode and works exactly as in earlier versions (see &quot;Which mode am I in?&quot;
+below):</p>
 <pre><code class="language-toml">[force_provider]
 type = &quot;classical&quot;
 cutoff_angstrom = 10.0
@@ -1032,7 +1033,7 @@ angles in degrees.</p>
 <tr>
 <td><code>detect_bonds</code></td>
 <td><code>false</code></td>
-<td>Find the bonds from the starting geometry: a pair is bonded when its distance is below <code>bond_detection_scale</code> times the sum of the covalent radii. Cannot be combined with a <code>bonds</code> list.</td>
+<td>Find the bonds from the starting geometry: a pair is bonded when 0.1 &lt; d &lt;= <code>bond_detection_scale</code> x (the sum of the two covalent radii), where d is the minimum-image distance in the starting geometry and the radii are the built-in table that UFF uses. Cannot be combined with a <code>bonds</code> list.</td>
 </tr>
 <tr>
 <td><code>bond_detection_scale</code></td>
@@ -1104,10 +1105,10 @@ angles in degrees.</p>
 </div>
 <p>The cutoff, neighbor-list and tail-correction keys of the simple form work in
 the same way here.</p>
-<p><strong>1-3 exclusions and 1-4 pairs come from the bond graph.</strong> gqteaMD finds them
-from the bonds (explicit, from the table, or detected) whether or not you give
-an <code>angle_types</code> table. A force-field run without angle terms therefore still
-excludes the 1-3 pairs and scales the 1-4 pairs.</p>
+<p><strong>1-3 exclusions and 1-4 pairs come from the bond graph.</strong> In force-field mode,
+gqteaMD finds them from the bonds (explicit, from the table, or detected)
+whether or not you give an <code>angle_types</code> table. A force-field run without angle
+terms therefore still excludes the 1-3 pairs and scales the 1-4 pairs.</p>
 <p><strong>Which mode am I in?</strong> If the table uses any of <code>angle_types</code>, <code>charges</code>,
 <code>type_charges</code>, <code>nonbonded_exclusions</code>, <code>lj_14_scale</code> or
 <code>electrostatic_14_scale</code>, it is in force-field mode: exclusions come from
@@ -1115,8 +1116,14 @@ excludes the 1-3 pairs and scales the 1-4 pairs.</p>
 legacy mode, and the energies, forces and pressure are exactly those of earlier
 versions: <code>exclude_bonded</code> chooses whether bonded pairs are skipped, and there
 is no 1-4 scaling. In force-field mode <code>exclude_bonded</code> is an error naming
-<code>nonbonded_exclusions</code>, because it would say the same thing twice. Error
-messages of the classical provider start with &quot;Classical&quot;.</p>
+<code>nonbonded_exclusions</code>, because it would say the same thing twice. Most error
+messages name the classical provider.</p>
+<p>The other keys (<code>detect_bonds</code>, <code>bond_types</code>, <code>energy_unit</code>, <code>combining_rule</code>,
+<code>coulomb</code>, <code>lennard_jones</code>) do not switch the mode on their own. With only
+those, <code>exclude_bonded</code> (default <code>true</code>) excludes the 1-2 pairs only, and there
+is no 1-4 scaling. For a molecular model, give <code>angle_types</code> or charges, or set
+<code>nonbonded_exclusions</code> explicitly, to get the 1-3 exclusions and the 1-4
+scaling.</p>
 <p><strong>Example: flexible TIP3P water box in NPT.</strong>
 <code>examples/classical_tip3p_water_box_npt.toml</code> has 216 waters in an 18.6
 angstrom box, 1 fs steps with <code>[constraints] h_bonds = true</code>, a Bussi

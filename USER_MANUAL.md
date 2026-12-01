@@ -1034,9 +1034,10 @@ angle.
 
 ### Simple form (bonds and Lennard-Jones)
 
-A table that uses none of the force-field keys listed under "Force-field
-tables (by atom type)" below is in legacy mode and works exactly as in earlier
-versions:
+A table that uses none of the keys `angle_types`, `charges`, `type_charges`,
+`nonbonded_exclusions`, `lj_14_scale` and `electrostatic_14_scale` is in legacy
+mode and works exactly as in earlier versions (see "Which mode am I in?"
+below):
 
 ```toml
 [force_provider]
@@ -1158,7 +1159,7 @@ angles in degrees.
 |---|---|---|
 | `energy_unit` | `"eV"` | Unit of the energies in the table: `"eV"`, `"kcal/mol"` or `"kJ/mol"`. It applies to `k` and `epsilon`; the old keys `k_ev_per_angstrom2` and `epsilon_ev` are always eV, and giving both the old and the new key for one parameter is an error. |
 | `atom_types` | element symbols | A list with one type per atom, or `{ repeat = [...] }`, a pattern repeated over the atoms (its length must divide the atom count). |
-| `detect_bonds` | `false` | Find the bonds from the starting geometry: a pair is bonded when its distance is below `bond_detection_scale` times the sum of the covalent radii. Cannot be combined with a `bonds` list. |
+| `detect_bonds` | `false` | Find the bonds from the starting geometry: a pair is bonded when 0.1 < d <= `bond_detection_scale` x (the sum of the two covalent radii), where d is the minimum-image distance in the starting geometry and the radii are the built-in table that UFF uses. Cannot be combined with a `bonds` list. |
 | `bond_detection_scale` | `1.2` | The factor for `detect_bonds`. |
 | `bond_types."A-B"` | none | Bond parameters `k` and `r0` for a type pair, in either order (giving both `A-B` and `B-A` is an error). Used for every bond that has no parameters of its own, detected bonds included. A bond whose pair has no entry is an error. |
 | `bonds` | none | List of `{ atoms = [i, j] }`. With `k` and `r0` the entry carries its own parameters; without them they come from `bond_types`. |
@@ -1176,10 +1177,10 @@ angles in degrees.
 The cutoff, neighbor-list and tail-correction keys of the simple form work in
 the same way here.
 
-**1-3 exclusions and 1-4 pairs come from the bond graph.** gqteaMD finds them
-from the bonds (explicit, from the table, or detected) whether or not you give
-an `angle_types` table. A force-field run without angle terms therefore still
-excludes the 1-3 pairs and scales the 1-4 pairs.
+**1-3 exclusions and 1-4 pairs come from the bond graph.** In force-field mode,
+gqteaMD finds them from the bonds (explicit, from the table, or detected)
+whether or not you give an `angle_types` table. A force-field run without angle
+terms therefore still excludes the 1-3 pairs and scales the 1-4 pairs.
 
 **Which mode am I in?** If the table uses any of `angle_types`, `charges`,
 `type_charges`, `nonbonded_exclusions`, `lj_14_scale` or
@@ -1188,8 +1189,15 @@ excludes the 1-3 pairs and scales the 1-4 pairs.
 legacy mode, and the energies, forces and pressure are exactly those of earlier
 versions: `exclude_bonded` chooses whether bonded pairs are skipped, and there
 is no 1-4 scaling. In force-field mode `exclude_bonded` is an error naming
-`nonbonded_exclusions`, because it would say the same thing twice. Error
-messages of the classical provider start with "Classical".
+`nonbonded_exclusions`, because it would say the same thing twice. Most error
+messages name the classical provider.
+
+The other keys (`detect_bonds`, `bond_types`, `energy_unit`, `combining_rule`,
+`coulomb`, `lennard_jones`) do not switch the mode on their own. With only
+those, `exclude_bonded` (default `true`) excludes the 1-2 pairs only, and there
+is no 1-4 scaling. For a molecular model, give `angle_types` or charges, or set
+`nonbonded_exclusions` explicitly, to get the 1-3 exclusions and the 1-4
+scaling.
 
 **Example: flexible TIP3P water box in NPT.**
 `examples/classical_tip3p_water_box_npt.toml` has 216 waters in an 18.6
