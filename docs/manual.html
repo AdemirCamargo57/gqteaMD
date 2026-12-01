@@ -128,6 +128,7 @@ to install gqteaMD.</li>
 <pre><code class="language-text">python 3.12
 numpy
 cclib
+scipy
 ase, xtb-python   (xTB through its Python API)
 xtb               (the xTB executable)
 pytest
@@ -856,6 +857,10 @@ charges = [-0.834, 0.417, 0.417]
 # Fixed-charge Coulomb electrostatics. If omitted, electrostatics turns on
 # automatically when charges are provided.
 electrostatics = true
+# Coulomb method: &quot;plain&quot; (default; the bare 1/r cut at cutoff_angstrom) or
+# &quot;dsf&quot; (damped shifted force; needs cutoff_angstrom; for periodic liquids).
+coulomb = &quot;plain&quot;
+dsf_alpha_per_angstrom = 0.2
 # Nonbonded exclusions: &quot;exclude_12_13&quot; (default), &quot;exclude_12&quot;, or &quot;none&quot;.
 nonbonded_exclusions = &quot;exclude_12_13&quot;
 # Scale 1-4 nonbonded pairs generated from torsions.
@@ -903,6 +908,18 @@ list length must match the number of atoms.</li>
 when <code>charges</code> are provided and disabled when they are not. When enabled,
 gqteaMD computes pairwise fixed-charge Coulomb energy and forces using the
 same cutoff and exclusion policy as the Lennard-Jones term.</li>
+<li><code>coulomb</code>: <code>&quot;plain&quot;</code> (the default) cuts the bare Coulomb interaction at
+<code>cutoff_angstrom</code>, so the energy jumps whenever a pair crosses the cutoff.
+<code>&quot;dsf&quot;</code> uses the damped shifted-force potential of Fennell and Gezelter
+(J. Chem. Phys. 124, 234104, 2006): a screened <code>erfc(alpha r)/r</code> with energy
+and force both going smoothly to zero at the cutoff. Use it for periodic
+polar liquids such as water boxes; it needs <code>cutoff_angstrom</code>. Measured on a
+27-water box (5.0 angstrom cutoff, shifted Lennard-Jones, 0.5 fs, 150 fs NVE):
+the total energy varied by about 176 eV with <code>&quot;plain&quot;</code> and about 52 meV with
+<code>&quot;dsf&quot;</code>.</li>
+<li><code>dsf_alpha_per_angstrom</code>: the damping parameter alpha of <code>&quot;dsf&quot;</code> in 1/angstrom
+(default <code>0.2</code>, a common choice with 9-12 angstrom cutoffs). <code>0</code> gives the
+undamped shifted-force Coulomb potential.</li>
 <li><code>nonbonded_exclusions</code>: controls excluded nonbonded pairs. <code>&quot;exclude_12_13&quot;</code>
 excludes directly bonded pairs and angle-neighbor pairs, matching the
 original UFF behavior. <code>&quot;exclude_12&quot;</code> excludes only directly bonded pairs.

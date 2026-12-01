@@ -56,7 +56,7 @@ gqteaMD --version
 ```
 
 `environment.lock.txt` holds the exact linux-64 packages that the tests ran
-with: Python 3.12, NumPy, cclib, ASE, the `xtb` executable and xtb-python.
+with: Python 3.12, NumPy, SciPy, cclib, ASE, the `xtb` executable and xtb-python.
 `environment.yml` lists the same packages with loose versions, for development
 (`conda env create -f environment.yml` creates `gqteamd-dev`); see
 [docs/development.md](docs/development.md).

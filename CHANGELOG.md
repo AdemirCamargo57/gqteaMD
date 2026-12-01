@@ -6,6 +6,12 @@ spirit: before 1.0, a minor version may change the input or the results.
 ## Unreleased
 
 ### Added
+- UFF damped shifted-force Coulomb: `[force_provider] coulomb = "dsf"` with
+  `dsf_alpha_per_angstrom` (default 0.2) and a cutoff. Energy and force go smoothly to zero at
+  the cutoff, so periodic polar liquids conserve energy: on a 27-water box (5.0 angstrom cutoff,
+  shifted Lennard-Jones, 0.5 fs, 150 fs NVE) the total energy varied by about 52 meV instead of
+  about 176 eV with the plain cutoff. `coulomb = "plain"` stays the default.
+  SciPy (`erfc`) becomes a declared dependency; it was already in the locked environment.
 - A Langevin thermostat: `[dynamics] thermostat = "langevin"` (`--thermostat langevin`), with
   `thermostat_tau_fs` as the friction time 1/gamma. After every step each velocity is damped and
   given new noise, the exact Ornstein-Uhlenbeck step (the OBABO scheme of Bussi and Parrinello,
@@ -21,6 +27,8 @@ spirit: before 1.0, a minor version may change the input or the results.
   later step than `RESTART`, the thermostat starts fresh as before, and the run prints a note.
 
 ### Changed
+- UFF computes its nonbonded pairs once per force call for both Lennard-Jones and Coulomb, and
+  the classical provider reports its neighbor list in the metadata like UFF.
 - Classical and UFF nonbonded forces (Lennard-Jones, Coulomb) are vectorized over pairs, and the
   classical provider gains the Verlet neighbor list UFF had (`use_neighbor_list`,
   `neighbor_skin_angstrom`, on by default with a cutoff): a 256-atom liquid-argon box takes

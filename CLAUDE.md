@@ -17,7 +17,7 @@ MD only: excited-state / surface-hopping dynamics live in the separate
 **Linux only** (Oracle Linux 9 workstation/cluster, or WSL2): `cli.main()` exits
 on any other platform. The environment is conda (conda-forge) — `environment.yml`
 (dev, loose) and `environment.lock.txt` (exact linux-64, tested in CI). Python
-3.12; numpy, cclib, ase, the `xtb` executable and xtb-python all come from conda.
+3.12; numpy, scipy, cclib, ase, the `xtb` executable and xtb-python all come from conda.
 Gaussian 16 is external (in WSL: `/usr/local/g16`, sourced from `~/.bashrc`).
 Developer details: [docs/development.md](docs/development.md).
 
@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 270 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 289 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -62,7 +62,7 @@ then outputs/restarts are written.
   `ForceResult(energy, forces, metadata)`. Implementations: `mock.py`,
   `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
   `neighbors.py` (vectorized pair search, `VerletList`, valid under box rescaling) and
-  `pair_kernels.py` (vectorized LJ/Coulomb kernels; `reduce_pairs` returns energy, forces and
+  `pair_kernels.py` (vectorized LJ, plain and damped-shifted-force Coulomb kernels; `reduce_pairs` returns energy, forces and
   the virial `sum d (x) f`) serve the classical and UFF nonbonded terms.
 - `integrators/velocity_verlet.py` — the NVE integrator; becomes RATTLE when
   `system.constraints` is non-empty.
@@ -98,7 +98,7 @@ then outputs/restarts are written.
 
 - Minimum-image convention breaks if a nonbonded cutoff exceeds half the
   shortest periodic box length (L/2); `Cell.check_cutoff` makes the classical and
-  UFF providers refuse that. The UFF neighbor-list skin does **not** count: the
+  UFF providers refuse that. The neighbor-list skin (classical and UFF) does **not** count: the
   list stores pairs and forces recompute the minimum-image distance (a test
   checks list vs all-pairs with cutoff = L/2 and a large skin).
 - Gaussian reuses the previous step's orbitals (`reuse_guess`, default on:

@@ -85,6 +85,7 @@ The environment contains:
 python 3.12
 numpy
 cclib
+scipy
 ase, xtb-python   (xTB through its Python API)
 xtb               (the xTB executable)
 pytest
@@ -1031,6 +1032,10 @@ charges = [-0.834, 0.417, 0.417]
 # Fixed-charge Coulomb electrostatics. If omitted, electrostatics turns on
 # automatically when charges are provided.
 electrostatics = true
+# Coulomb method: "plain" (default; the bare 1/r cut at cutoff_angstrom) or
+# "dsf" (damped shifted force; needs cutoff_angstrom; for periodic liquids).
+coulomb = "plain"
+dsf_alpha_per_angstrom = 0.2
 # Nonbonded exclusions: "exclude_12_13" (default), "exclude_12", or "none".
 nonbonded_exclusions = "exclude_12_13"
 # Scale 1-4 nonbonded pairs generated from torsions.
@@ -1079,6 +1084,18 @@ Fields:
   when `charges` are provided and disabled when they are not. When enabled,
   gqteaMD computes pairwise fixed-charge Coulomb energy and forces using the
   same cutoff and exclusion policy as the Lennard-Jones term.
+- `coulomb`: `"plain"` (the default) cuts the bare Coulomb interaction at
+  `cutoff_angstrom`, so the energy jumps whenever a pair crosses the cutoff.
+  `"dsf"` uses the damped shifted-force potential of Fennell and Gezelter
+  (J. Chem. Phys. 124, 234104, 2006): a screened `erfc(alpha r)/r` with energy
+  and force both going smoothly to zero at the cutoff. Use it for periodic
+  polar liquids such as water boxes; it needs `cutoff_angstrom`. Measured on a
+  27-water box (5.0 angstrom cutoff, shifted Lennard-Jones, 0.5 fs, 150 fs NVE):
+  the total energy varied by about 176 eV with `"plain"` and about 52 meV with
+  `"dsf"`.
+- `dsf_alpha_per_angstrom`: the damping parameter alpha of `"dsf"` in 1/angstrom
+  (default `0.2`, a common choice with 9-12 angstrom cutoffs). `0` gives the
+  undamped shifted-force Coulomb potential.
 - `nonbonded_exclusions`: controls excluded nonbonded pairs. `"exclude_12_13"`
   excludes directly bonded pairs and angle-neighbor pairs, matching the
   original UFF behavior. `"exclude_12"` excludes only directly bonded pairs.
