@@ -759,9 +759,10 @@ motion and the volume is biased by about 1/N.</li>
 <li><code>classical_argon_npt.toml</code>: liquid argon, 256 atoms, 87 K, 1 bar, 100 ps.
 <code>tools/make_argon_box.py</code> makes the start: it melts an fcc lattice at 300 K
 (a perfect fcc start stays solid at 87 K). Measured over the second half of
-the run, the density is 1.407 +/- 0.017 g/cm^3, against 1.395 g/cm^3 for
-liquid argon; the mean pressure is -20 +/- 124 bar and the mean temperature
-86 K.</li>
+the run (mean +/- standard deviation of the logged values), the density is
+1.405 +/- 0.017 g/cm^3, against 1.395 g/cm^3 for liquid argon and close to the
+Lennard-Jones model's own liquid density at this state (about 1.41 g/cm^3);
+the mean pressure is -12 +/- 115 bar and the mean temperature 86.9 +/- 4.0 K.</li>
 <li><code>uff_water_box_npt.toml</code>: 216 water molecules with H-bond constraints.
 <code>tools/make_water_box.py</code> places clash-free random orientations. The box
 starts at 0.70 g/cm^3. UFF is not parameterized for liquid water: with it

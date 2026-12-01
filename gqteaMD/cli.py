@@ -397,7 +397,10 @@ def _make_thermostat(
     if name in {"bussi", "langevin"}:
         stochastic = BussiThermostat if name == "bussi" else LangevinThermostat
         return stochastic(
-            target_temperature_K=float(temperature_K), tau_fs=float(tau_fs), timestep_fs=float(timestep_fs), seed=seed
+            target_temperature_K=float(temperature_K),
+            tau_fs=float(tau_fs),
+            timestep_fs=float(timestep_fs),
+            seed=None if seed is None else [int(seed), 1],  # its own stream, not the initial velocities'
         )
     return NoseHooverChainThermostat(
         target_temperature_K=float(temperature_K),
@@ -479,7 +482,7 @@ def _build_barostat(dynamics_config: dict, thermostat: Thermostat | None, force_
         compressibility_per_bar=float(dynamics_config.get("barostat_compressibility_per_bar", 4.5e-5)),
         timestep_fs=float(dynamics_config["timestep_fs"]),
         interval=int(dynamics_config.get("barostat_interval", 10)),
-        seed=None if seed is None else int(seed),
+        seed=None if seed is None else [int(seed), 2],  # its own stream, not the thermostat's or the velocities'
     )
 
 

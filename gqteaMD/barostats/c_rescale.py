@@ -47,7 +47,7 @@ class CRescaleBarostat:
         compressibility_per_bar: float,
         timestep_fs: float,
         interval: int = 10,
-        seed: int | None = None,
+        seed: int | list[int] | None = None,
     ):
         """Store the target pressure and temperature, the coupling and how often to act."""
         if temperature_K <= 0.0:

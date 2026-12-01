@@ -398,3 +398,27 @@ def test_an_npt_lennard_jones_liquid_holds_its_pressure_and_conserves_its_energy
     conserved = rows[:, header.index("conserved_eV")]
     total = rows[:, header.index("total_eV")]
     assert np.ptp(conserved) < 0.1 * np.ptp(total)
+
+
+def test_thermostat_and_barostat_noise_do_not_repeat_the_initial_velocities():
+    from gqteaMD.cli import _build_barostat, _build_thermostat
+
+    dynamics = {"thermostat": "langevin", "temperature_K": 90.0, "timestep_fs": 5.0, "seed": 5,
+                "barostat": "c-rescale"}
+    velocities_stream = np.random.default_rng(5).standard_normal(8)
+    thermostat = _build_thermostat(dynamics)
+    assert not np.allclose(thermostat._rng.standard_normal(8), velocities_stream)
+    _system, _state, provider = _argon()
+    barostat = _build_barostat(dynamics, _build_thermostat(dynamics), provider)
+    assert not np.allclose(barostat._rng.standard_normal(8), velocities_stream)
+
+
+def test_a_langevin_nvt_run_does_not_jump_in_temperature_at_its_first_step(tmp_path):
+    """The first noise kick must not repeat the initial velocities (it heated 87 K to 104-136 K)."""
+    from gqteaMD.cli import run_config_command
+
+    run_config_command(_npt_toml(tmp_path, steps=1, barostat=""))
+    lines = (tmp_path / "argon_gqteaMD.log").read_text().splitlines()
+    column = lines[0].split().index("temperature_K")
+    temperatures = [float(line.split()[column]) for line in lines[1:3]]
+    assert temperatures[1] == pytest.approx(temperatures[0], rel=0.15)

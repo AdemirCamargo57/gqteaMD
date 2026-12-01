@@ -45,7 +45,7 @@ class LangevinThermostat:
         target_temperature_K: float,
         tau_fs: float,
         timestep_fs: float,
-        seed: int | None = None,
+        seed: int | list[int] | None = None,
     ):
         """Store the target temperature, friction time tau = 1/gamma, and time step."""
         if target_temperature_K < 0.0:

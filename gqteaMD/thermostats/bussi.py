@@ -26,7 +26,7 @@ class BussiThermostat:
         target_temperature_K: float,
         tau_fs: float,
         timestep_fs: float,
-        seed: int | None = None,
+        seed: int | list[int] | None = None,
     ):
         """Store the target temperature, relaxation time, and timestep."""
         if target_temperature_K < 0.0:

@@ -49,6 +49,12 @@ spirit: before 1.0, a minor version may change the input or the results.
   energies and forces (to 1e-10). Invalid classical Lennard-Jones parameters are now refused
   when the input is read.
 
+### Fixed
+- The Bussi and Langevin thermostats and the barostat draw their noise from their own random
+  streams derived from `seed` (before, they shared the initial velocities' stream, so a Langevin
+  run's first noise kick repeated the initial velocities and heated the system). Seeded NVE runs
+  are unchanged; seeded thermostat runs follow different trajectories than in 0.11.
+
 ## 0.11.0 — 2026-11-30
 
 Ensembles of runs, a Nose-Hoover chain thermostat with a logged conserved energy, and analytic (7x faster) UFF forces.
