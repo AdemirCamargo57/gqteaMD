@@ -814,3 +814,51 @@ def test_uff_electrostatics_without_charges_is_refused_when_built():
         UFFForceProvider(electrostatics=True)
     assert UFFForceProvider(electrostatics=False).electrostatics is False
     assert UFFForceProvider().electrostatics is False  # no charges: off by default
+
+
+def _ethanol_ethene_box():
+    """Four ethanol and four ethene molecules 7 angstrom apart in a 14 angstrom box (molecules and
+    pairs cross the box faces), with random fixed charges: bonds, angles, torsions, inversions,
+    Lennard-Jones and Coulomb all present."""
+    from pathlib import Path
+
+    from gqteaMD.io.xyz import read_xyz
+
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    ethanol_symbols, ethanol, _ = read_xyz(examples / "ethanol.xyz")
+    ethene_symbols, ethene, _ = read_xyz(examples / "ethene.xyz")
+    symbols, blocks = [], []
+    jiggle = np.random.default_rng(9)  # off-planar ethene: a nonzero inversion energy
+    for n, shift in enumerate(np.array([a, b, c]) * 7.0 - 1.0 for a in range(2) for b in range(2) for c in range(2)):
+        molecule_symbols, molecule = (ethanol_symbols, ethanol) if n % 2 == 0 else (ethene_symbols, ethene)
+        symbols += molecule_symbols
+        blocks.append(molecule - molecule.mean(axis=0) + shift + jiggle.normal(0.0, 0.05, molecule.shape))
+    positions = np.concatenate(blocks)
+    system = System(symbols, np.ones(len(positions)), Cell(14.0, 14.0, 14.0))
+    state = State(positions, np.zeros_like(positions), np.zeros_like(positions))
+    charges = np.random.default_rng(8).uniform(-0.3, 0.3, len(positions)).tolist()
+    return system, state, charges
+
+
+@pytest.mark.parametrize("coulomb", ["plain", "dsf"])
+def test_uff_virial_matches_the_box_strain_derivative(coulomb):
+    from virial_checks import strain_virial_diagonal
+
+    system, state, charges = _ethanol_ethene_box()
+    provider = UFFForceProvider(cutoff_angstrom=6.5, charges=charges, coulomb=coulomb)
+    result = provider.compute(system, state)
+    for term in ("bond", "angle", "torsion", "inversion", "lennard_jones", "electrostatic"):
+        assert result.metadata[f"{term}_energy"] != 0.0  # every term type is in the check
+    np.testing.assert_allclose(
+        np.diag(result.virial), strain_virial_diagonal(provider, system, state), rtol=1e-6, atol=1e-6
+    )
+    np.testing.assert_allclose(result.virial, result.virial.T, atol=1e-9)
+
+
+def test_uff_molecule_bonds_are_its_topology_bonds():
+    system, state, charges = _ethanol_ethene_box()
+    provider = UFFForceProvider(cutoff_angstrom=6.5, charges=charges)
+    with pytest.raises(ValueError, match="built on the first force call"):
+        provider.molecule_bonds()
+    provider.compute(system, state)
+    assert provider.molecule_bonds() == list(provider.topology.bonds)

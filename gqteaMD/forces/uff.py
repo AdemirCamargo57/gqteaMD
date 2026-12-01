@@ -8,6 +8,7 @@ from math import acos, atan2, cos, log, radians, sin, sqrt
 
 import numpy as np
 
+from gqteaMD.core.molecules import Molecules
 from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
@@ -131,11 +132,18 @@ class UFFForceProvider:
             else None
         )
         self._pair_tables: dict[str, np.ndarray] | None = None
+        self._molecules: Molecules | None = None
 
     @property
     def topology(self) -> UFFTopology | None:
         """Return the cached topology after the first force evaluation."""
         return self._topology
+
+    def molecule_bonds(self) -> list[tuple[int, int]]:
+        """The topology bonds, which define the molecules for the molecular pressure."""
+        if self._topology is None:
+            raise ValueError("UFF topology is built on the first force call")
+        return list(self._topology.bonds)
 
     def compute(self, system: System, state: State) -> ForceResult:
         """Compute UFF bond, angle, and Lennard-Jones forces."""
@@ -153,21 +161,30 @@ class UFFForceProvider:
                 inversions=self.inversions_override,
                 charges=self.charges_override,
             )
+            self._molecules = Molecules(system.natoms, self._topology.bonds)
         if len(self._topology.atom_types) != system.natoms:
             raise ValueError("UFF topology atom count does not match the system")
 
-        forces = np.zeros_like(state.positions)
-        bond_energy = self._compute_bonds(system, state, forces)
-        angle_energy = self._compute_angles(system, state, forces)
-        torsion_energy = self._compute_torsions(system, state, forces)
-        inversion_energy = self._compute_inversions(system, state, forces)
+        bonded = np.zeros_like(state.positions)
+        bond_energy = self._compute_bonds(system, state, bonded)
+        angle_energy = self._compute_angles(system, state, bonded)
+        torsion_energy = self._compute_torsions(system, state, bonded)
+        inversion_energy = self._compute_inversions(system, state, bonded)
+        nonbonded = np.zeros_like(state.positions)
+        virial = np.zeros((3, 3))
         pairs = self._nonbonded_pairs(system, state)
-        lj_energy = self._compute_lennard_jones(system, state, forces, pairs)
-        electrostatic_energy = self._compute_electrostatics(system, state, forces, pairs)
+        lj_energy = self._compute_lennard_jones(system, state, nonbonded, pairs, virial)
+        electrostatic_energy = self._compute_electrostatics(system, state, nonbonded, pairs, virial)
+        # every bonded term acts within one molecule: its virial is sum x_i (x) F_i with the
+        # molecule in one piece (exact, whatever the origin of each molecule)
+        assert self._molecules is not None
+        virial += self._molecules.local_positions(system.cell, state.positions).T @ bonded
+        forces = bonded + nonbonded
         energy = bond_energy + angle_energy + torsion_energy + inversion_energy + lj_energy + electrostatic_energy
         return ForceResult(
             energy=energy,
             forces=forces,
+            virial=virial,
             metadata={
                 "provider": "uff",
                 "atom_types": self._topology.atom_types,
@@ -391,7 +408,8 @@ class UFFForceProvider:
         return value * KCAL_PER_MOL_TO_EV
 
     def _compute_lennard_jones(
-        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None
+        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None,
+        virial: np.ndarray | None = None,
     ) -> float:
         """Accumulate UFF Lennard-Jones energy and forces (vectorized over pairs)."""
         if pairs is None:
@@ -403,14 +421,17 @@ class UFFForceProvider:
         depth = np.sqrt(tables["d1"][i] * tables["d1"][j]) * KCAL_PER_MOL_TO_EV
         shift = self.cutoff_angstrom if self.cutoff_angstrom is not None and self.lj_cutoff_mode == "shift" else None
         pair_energy, pair_force = uff_lennard_jones(d, x, depth, shift)
-        energy, pair_forces, _virial = reduce_pairs(
+        energy, pair_forces, pair_virial = reduce_pairs(
             system.natoms, i, j, d, scale * pair_energy, scale[:, None] * pair_force
         )
         forces += pair_forces
+        if virial is not None:
+            virial += pair_virial
         return float(energy)
 
     def _compute_electrostatics(
-        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None
+        self, system: System, state: State, forces: np.ndarray, pairs: _NonbondedPairs | None = None,
+        virial: np.ndarray | None = None,
     ) -> float:
         """Accumulate Coulomb energy and forces for explicit fixed charges (vectorized over pairs)."""
         assert self._topology is not None
@@ -429,8 +450,10 @@ class UFFForceProvider:
             pair_energy, pair_force = coulomb_dsf(d, charge_products, self.dsf_alpha_per_angstrom, self.cutoff_angstrom)
         else:
             pair_energy, pair_force = coulomb_plain(d, charge_products)
-        energy, pair_forces, _virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
+        energy, pair_forces, pair_virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
         forces += pair_forces
+        if virial is not None:
+            virial += pair_virial
         return float(energy)
 
     def _nonbonded_pairs(self, system: System, state: State) -> _NonbondedPairs:
