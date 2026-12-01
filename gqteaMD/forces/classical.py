@@ -25,6 +25,7 @@ from gqteaMD.forces.pair_kernels import lennard_jones_12_6, lj_tail_correction, 
 from gqteaMD.forces.topology import detect_bonds, generate_angles, generate_torsions, normalize_pair
 
 COMBINING_RULES = {"lorentz-berthelot", "geometric"}
+LJ_CUTOFF_MODES = {"plain", "shift"}
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,8 @@ class ClassicalForceProvider:
     ``nonbonded_exclusions=None`` use the legacy exclusions (1-2 only), so the 1-3 Coulomb pairs
     count; the TOML path (``build_classical_provider``) always pairs charges with force-field mode.
     LJ pair sigma follows ``combining_rule``; pair epsilon is always the geometric mean.
+    ``lj_cutoff_mode="shift"`` subtracts the LJ energy at the cutoff from every pair inside it, so the
+    energy is continuous there; the forces are the plain ones.
 
     Bonds are the explicit ``bonds``, then ``bond_pairs`` or, with ``detect_bonds``, the pairs found
     from covalent radii at the first force call; the latter take their parameters from
@@ -133,6 +136,7 @@ class ClassicalForceProvider:
         detect_bonds: bool = False,
         bond_detection_scale: float = 1.2,
         type_tables: ClassicalTypeTables | None = None,
+        lj_cutoff_mode: str = "plain",
     ):
         """Store force-field parameters, check them, and set up the nonbonded pair tables."""
         self.atom_types = list(atom_types)
@@ -156,6 +160,7 @@ class ClassicalForceProvider:
         self.detect_bonds = bool(detect_bonds)
         self.bond_detection_scale = float(bond_detection_scale)
         self.type_tables = type_tables if type_tables is not None else ClassicalTypeTables()
+        self.lj_cutoff_mode = str(lj_cutoff_mode).strip().lower()
         self._topology: ClassicalTopology | None = None
         self._bond_index = np.empty((0, 2), dtype=int)
         self._angle_index = np.empty((0, 3), dtype=int)
@@ -164,6 +169,12 @@ class ClassicalForceProvider:
             raise ValueError("Classical cutoff_angstrom must be positive")
         if self.tail_correction and self.cutoff_angstrom is None:
             raise ValueError("Classical tail_correction requires cutoff_angstrom")
+        if self.lj_cutoff_mode not in LJ_CUTOFF_MODES:
+            raise ValueError(f"Classical lj_cutoff_mode must be one of {sorted(LJ_CUTOFF_MODES)}")
+        if self.lj_cutoff_mode == "shift" and self.cutoff_angstrom is None:
+            raise ValueError('Classical lj_cutoff_mode = "shift" requires cutoff_angstrom')
+        if self.lj_cutoff_mode == "shift" and self.tail_correction:
+            raise ValueError('Classical tail_correction cannot be combined with lj_cutoff_mode = "shift"')
         if self.neighbor_skin_angstrom < 0.0:
             raise ValueError("Classical neighbor_skin_angstrom must be non-negative")
         if self.coulomb not in COULOMB_METHODS:
@@ -283,6 +294,7 @@ class ClassicalForceProvider:
                 "tail_energy": tail_energy,
                 "coulomb": self.coulomb,
                 "combining_rule": self.combining_rule,
+                "lj_cutoff_mode": self.lj_cutoff_mode,
                 "nonbonded_exclusions": "legacy" if self.nonbonded_exclusions is None else self.nonbonded_exclusions,
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
@@ -416,6 +428,9 @@ class ClassicalForceProvider:
         epsilon = np.sqrt(self._epsilon[i] * self._epsilon[j])
         sigma = self._mix_sigma(self._sigma[i], self._sigma[j])
         pair_energy, pair_force = lennard_jones_12_6(d, epsilon, sigma)
+        if self.lj_cutoff_mode == "shift":
+            ratio6 = (sigma / self.cutoff_angstrom) ** 6
+            pair_energy = pair_energy - 4.0 * epsilon * (ratio6 * ratio6 - ratio6)
         energy, pair_forces, pair_virial = reduce_pairs(
             system.natoms, i, j, d, scale * pair_energy, scale[:, None] * pair_force
         )

@@ -244,6 +244,7 @@ def build_classical_provider(provider_config: dict, symbols: list[str]) -> Class
         use_neighbor_list=config_bool(provider_config.get("use_neighbor_list", True)),
         neighbor_skin_angstrom=float(provider_config.get("neighbor_skin_angstrom", 2.0)),
         tail_correction=config_bool(provider_config.get("tail_correction", False)),
+        lj_cutoff_mode=str(provider_config.get("lj_cutoff_mode", "plain")).strip().lower(),
         charges=_charges(provider_config, atom_types),
         coulomb=str(provider_config.get("coulomb", "plain")),
         dsf_alpha_per_angstrom=float(provider_config.get("dsf_alpha_per_angstrom", 0.2)),

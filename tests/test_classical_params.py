@@ -209,3 +209,13 @@ def test_legacy_tables_with_only_the_old_keys_and_force_field_tables_print_no_no
     build_classical_provider(config, SYMBOLS)
     build_classical_provider(_tip3p(), SYMBOLS)
     assert "old mode" not in capsys.readouterr().err
+
+
+def test_lj_cutoff_mode_is_read_in_both_modes():
+    config = _tip3p()
+    config.update({"cutoff_angstrom": 6.0, "lj_cutoff_mode": "shift"})
+    assert build_classical_provider(config, SYMBOLS).lj_cutoff_mode == "shift"
+    legacy = {"type": "classical", "cutoff_angstrom": 6.0, "lj_cutoff_mode": "shift",
+              "lennard_jones": {"O": {"epsilon_ev": 0.0067, "sigma_angstrom": 3.1507}}}
+    provider = build_classical_provider(legacy, SYMBOLS)
+    assert provider.lj_cutoff_mode == "shift" and provider.nonbonded_exclusions is None

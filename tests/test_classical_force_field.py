@@ -547,3 +547,39 @@ def test_a_periodic_tip3p_box_conserves_energy_on_the_production_path(monkeypatc
     slope = float(np.polyfit(times_ps, totals, 1)[0])
     assert totals.max() - totals.min() < PERIODIC_NVE_RANGE_LIMIT_EV
     assert abs(slope) < PERIODIC_NVE_SLOPE_LIMIT_EV_PER_PS
+
+
+def test_shifted_lj_moves_only_the_energy():
+    from gqteaMD.forces.pair_kernels import lennard_jones_12_6
+
+    system, state, bonds, angles, n = _water_box()
+    common = dict(angles=angles, charges=[-0.834, 0.417, 0.417] * n, coulomb="dsf", cutoff_angstrom=6.0,
+                  nonbonded_exclusions="exclude_12_13")
+    plain = ClassicalForceProvider(["OW", "HW", "HW"] * n, bonds, TIP3P_LJ, **common)
+    shifted = ClassicalForceProvider(["OW", "HW", "HW"] * n, bonds, TIP3P_LJ, lj_cutoff_mode="shift", **common)
+    a, b = plain.compute(system, state), shifted.compute(system, state)
+    np.testing.assert_array_equal(a.forces, b.forces)
+    np.testing.assert_array_equal(a.virial, b.virial)
+    pairs = plain._nonbonded_pairs(system, state, plain.topology)
+    count = int(np.count_nonzero(pairs.lj_scale != 0.0))  # O-O pairs inside the cutoff (all scale 1 here)
+    u_rc, _ = lennard_jones_12_6(np.array([[6.0, 0.0, 0.0]]), np.array([0.0066]), np.array([3.1507]))
+    assert b.metadata["lennard_jones_energy"] - a.metadata["lennard_jones_energy"] == pytest.approx(-count * u_rc[0], rel=1e-10)
+    assert b.metadata["lj_cutoff_mode"] == "shift"
+
+
+def test_shifted_lj_energy_is_continuous_at_the_cutoff():
+    system = System(["Ar", "Ar"], np.array([39.948, 39.948]), Cell(20.0, 20.0, 20.0))
+    provider = ClassicalForceProvider(["Ar", "Ar"], [], {"Ar": LennardJonesType(0.0104, 3.40)},
+                                      cutoff_angstrom=8.5, lj_cutoff_mode="shift")
+    at = provider.compute(system, _state([[1.0, 1.0, 1.0], [9.5, 1.0, 1.0]])).energy
+    assert at == pytest.approx(0.0, abs=1e-15)
+
+
+def test_shift_options_are_checked():
+    lj = {"Ar": LennardJonesType(0.0104, 3.40)}
+    with pytest.raises(ValueError, match=r"Classical lj_cutoff_mode must be one of \['plain', 'shift'\]"):
+        ClassicalForceProvider(["Ar"], [], lj, cutoff_angstrom=8.0, lj_cutoff_mode="switch")
+    with pytest.raises(ValueError, match='Classical lj_cutoff_mode = "shift" requires cutoff_angstrom'):
+        ClassicalForceProvider(["Ar"], [], lj, lj_cutoff_mode="shift")
+    with pytest.raises(ValueError, match='Classical tail_correction cannot be combined with lj_cutoff_mode = "shift"'):
+        ClassicalForceProvider(["Ar"], [], lj, cutoff_angstrom=8.0, tail_correction=True, lj_cutoff_mode="shift")
