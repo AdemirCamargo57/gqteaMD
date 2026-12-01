@@ -6,6 +6,12 @@ spirit: before 1.0, a minor version may change the input or the results.
 ## Unreleased
 
 ### Added
+- Pressure: `[output] log_pressure = true` adds `volume_A3`, `pressure_bar` and `density_g_cm3`
+  to the log for classical and UFF runs. The pressure is the molecular one (molecules from bonds
+  and constraints) from the virial that both providers now return; on a dilute Lennard-Jones gas
+  it gives Z = 0.921 against 0.920 from the second virial coefficient.
+- `[force_provider] tail_correction = true` (classical and UFF, with a cutoff): the Lennard-Jones
+  energy and pressure beyond the cutoff.
 - UFF damped shifted-force Coulomb: `[force_provider] coulomb = "dsf"` with
   `dsf_alpha_per_angstrom` (default 0.2) and a cutoff. Energy and force go smoothly to zero at
   the cutoff, so periodic polar liquids conserve energy: on a 27-water box (5.0 angstrom cutoff,

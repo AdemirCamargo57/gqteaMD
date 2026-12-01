@@ -542,6 +542,11 @@ leave it blank) to write no such file.</li>
 <li><code>force_trajectory</code>: optional path of a force trajectory, one frame every
 <code>log_interval</code> steps (symbol, Fx, Fy, Fz in eV/angstrom). Omit it (or leave
 it blank) to write no such file.</li>
+<li><code>log_pressure</code>: when <code>true</code>, the log gains three columns before
+<code>conserved_eV</code>: <code>volume_A3</code> (the box volume), <code>pressure_bar</code> (the
+instantaneous molecular pressure) and <code>density_g_cm3</code>. It needs a force
+provider that computes the virial, <code>classical</code> or <code>uff</code>; xTB and Gaussian
+see isolated molecules and have no pressure. Default <code>false</code>.</li>
 </ul>
 <p>Trajectory, log, velocity and force files are appended if they already exist.</p>
 <p>The MD log automatically includes <code>CPU_s</code> in the seventh column. This is
@@ -810,6 +815,10 @@ computed. The nonbonded forces are vectorized either way: a 256-atom liquid-argo
 takes about 1.3 ms per force call (was 440 ms).</li>
 <li><code>neighbor_skin_angstrom</code>: the extra distance of the list (default <code>2.0</code>). A larger skin
 means fewer rebuilds but more pairs per step.</li>
+<li><code>tail_correction</code>: when <code>true</code> (needs <code>cutoff_angstrom</code>), adds the standard
+Lennard-Jones tail corrections for the energy and the pressure beyond the
+cutoff, assuming a homogeneous fluid there. Recommended for liquids and for
+NPT; default <code>false</code>.</li>
 </ul>
 <p>Run the included classical example with:</p>
 <pre><code class="language-bash">gqteaMD run examples/classical_water.toml
@@ -921,6 +930,10 @@ given).</li>
 <li><code>dsf_alpha_per_angstrom</code>: the damping parameter alpha of <code>&quot;dsf&quot;</code> in 1/angstrom
 (default <code>0.2</code>, a common choice with 9-12 angstrom cutoffs). <code>0</code> gives the
 undamped shifted-force Coulomb potential.</li>
+<li><code>tail_correction</code>: when <code>true</code> (needs <code>cutoff_angstrom</code>; not with
+<code>lj_cutoff_mode = &quot;shift&quot;</code>), adds the standard Lennard-Jones tail corrections
+for the energy and the pressure beyond the cutoff, assuming a homogeneous
+fluid there. Recommended for liquids and for NPT; default <code>false</code>.</li>
 <li><code>nonbonded_exclusions</code>: controls excluded nonbonded pairs. <code>&quot;exclude_12_13&quot;</code>
 excludes directly bonded pairs and angle-neighbor pairs, matching the
 original UFF behavior. <code>&quot;exclude_12&quot;</code> excludes only directly bonded pairs.
@@ -1190,6 +1203,18 @@ matching the alignment style used by XYZ trajectory atom lines:</p>
 <li><code>total_eV</code>: potential plus kinetic energy in eV.</li>
 <li><code>temperature_K</code>: instantaneous temperature in kelvin.</li>
 <li><code>CPU_s</code>: elapsed seconds spent calculating the logged step.</li>
+<li><code>volume_A3</code>, <code>pressure_bar</code>, <code>density_g_cm3</code> (only with <code>log_pressure</code>): the
+box volume in cubic angstrom, the instantaneous pressure in bar and the
+density in g/cm^3. The pressure is the molecular one,
+<code>P = (2 K_com + tr W_mol) / (3 V)</code>: molecules are the bonded pieces (and
+constrained pairs) of the system, <code>K_com</code> is the kinetic energy of their
+centers of mass and <code>W_mol</code> the virial of the forces between molecules.
+Its average equals the atomic pressure and it fluctuates less; for atoms
+(argon) it is the atomic pressure. The instantaneous value fluctuates by
+hundreds of bar in small boxes: average it over the run. A molecule at least
+half as wide as the box stops the run with an error. Checked on a dilute
+Lennard-Jones gas (T* = 1.5, rho* = 0.03): compressibility factor 0.921,
+against 0.920 from the second virial coefficient.</li>
 <li><code>conserved_eV</code> (only with a thermostat): <code>total_eV</code> plus the thermostat's own
 energy, the quantity a thermostatted run conserves (see
 <a href="#thermostat-nvt-temperature-control">Thermostat (NVT Temperature Control)</a>).</li>

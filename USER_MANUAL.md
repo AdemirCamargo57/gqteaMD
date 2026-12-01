@@ -674,6 +674,11 @@ Fields:
 - `force_trajectory`: optional path of a force trajectory, one frame every
   `log_interval` steps (symbol, Fx, Fy, Fz in eV/angstrom). Omit it (or leave
   it blank) to write no such file.
+- `log_pressure`: when `true`, the log gains three columns before
+  `conserved_eV`: `volume_A3` (the box volume), `pressure_bar` (the
+  instantaneous molecular pressure) and `density_g_cm3`. It needs a force
+  provider that computes the virial, `classical` or `uff`; xTB and Gaussian
+  see isolated molecules and have no pressure. Default `false`.
 
 Trajectory, log, velocity and force files are appended if they already exist.
 
@@ -975,6 +980,10 @@ Fields:
   takes about 1.3 ms per force call (was 440 ms).
 - `neighbor_skin_angstrom`: the extra distance of the list (default `2.0`). A larger skin
   means fewer rebuilds but more pairs per step.
+- `tail_correction`: when `true` (needs `cutoff_angstrom`), adds the standard
+  Lennard-Jones tail corrections for the energy and the pressure beyond the
+  cutoff, assuming a homogeneous fluid there. Recommended for liquids and for
+  NPT; default `false`.
 
 Run the included classical example with:
 
@@ -1097,6 +1106,10 @@ Fields:
 - `dsf_alpha_per_angstrom`: the damping parameter alpha of `"dsf"` in 1/angstrom
   (default `0.2`, a common choice with 9-12 angstrom cutoffs). `0` gives the
   undamped shifted-force Coulomb potential.
+- `tail_correction`: when `true` (needs `cutoff_angstrom`; not with
+  `lj_cutoff_mode = "shift"`), adds the standard Lennard-Jones tail corrections
+  for the energy and the pressure beyond the cutoff, assuming a homogeneous
+  fluid there. Recommended for liquids and for NPT; default `false`.
 - `nonbonded_exclusions`: controls excluded nonbonded pairs. `"exclude_12_13"`
   excludes directly bonded pairs and angle-neighbor pairs, matching the
   original UFF behavior. `"exclude_12"` excludes only directly bonded pairs.
@@ -1423,6 +1436,18 @@ Columns:
 - `total_eV`: potential plus kinetic energy in eV.
 - `temperature_K`: instantaneous temperature in kelvin.
 - `CPU_s`: elapsed seconds spent calculating the logged step.
+- `volume_A3`, `pressure_bar`, `density_g_cm3` (only with `log_pressure`): the
+  box volume in cubic angstrom, the instantaneous pressure in bar and the
+  density in g/cm^3. The pressure is the molecular one,
+  `P = (2 K_com + tr W_mol) / (3 V)`: molecules are the bonded pieces (and
+  constrained pairs) of the system, `K_com` is the kinetic energy of their
+  centers of mass and `W_mol` the virial of the forces between molecules.
+  Its average equals the atomic pressure and it fluctuates less; for atoms
+  (argon) it is the atomic pressure. The instantaneous value fluctuates by
+  hundreds of bar in small boxes: average it over the run. A molecule at least
+  half as wide as the box stops the run with an error. Checked on a dilute
+  Lennard-Jones gas (T* = 1.5, rho* = 0.03): compressibility factor 0.921,
+  against 0.920 from the second virial coefficient.
 - `conserved_eV` (only with a thermostat): `total_eV` plus the thermostat's own
   energy, the quantity a thermostatted run conserves (see
   [Thermostat (NVT Temperature Control)](#thermostat-nvt-temperature-control)).

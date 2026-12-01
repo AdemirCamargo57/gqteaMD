@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 290 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 319 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -58,8 +58,10 @@ then outputs/restarts are written.
     RATTLE velocities).
   - `velocities.py` — Maxwell-Boltzmann initial velocities + COM-motion removal;
     `initial_velocities(system, ...)` also respects the constraints.
+  - `molecules.py` — `Molecules`: bond-graph pieces rebuilt across box faces (pressure, later the barostat).
+  - `pressure.py` — `PressureCalculator`: molecular pressure from `State.virial`; `density_g_cm3`.
 - `forces/` — `base.py` defines the `ForceProvider` Protocol and
-  `ForceResult(energy, forces, metadata)`. Implementations: `mock.py`,
+  `ForceResult(energy, forces, metadata, virial)` (virial 3x3 in eV, `sum d (x) f`; classical and UFF compute it, others return None). Implementations: `mock.py`,
   `classical.py`, `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
   `neighbors.py` (vectorized pair search, `VerletList`, valid under box rescaling) and
   `pair_kernels.py` (vectorized LJ, plain and damped-shifted-force Coulomb kernels; `reduce_pairs` returns energy, forces and
@@ -95,6 +97,8 @@ then outputs/restarts are written.
   targets) over hardcoded numbers.
 
 ## Gotchas
+
+- The logged pressure is the molecular one (molecules = bond graph + constraints); UFF's bonded virial is `sum x_i (x) F_i` over molecule-unwrapped coordinates, exact only because every bonded term lies within one molecule. `tests/virial_checks.py` checks any virial against the box-strain derivative.
 
 - Minimum-image convention breaks if a nonbonded cutoff exceeds half the
   shortest periodic box length (L/2); `Cell.check_cutoff` makes the classical and
