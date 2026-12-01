@@ -9,6 +9,7 @@ from math import acos, atan2, cos, log, radians, sin, sqrt
 import numpy as np
 
 from gqteaMD.core.state import State, System
+from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.uff_parameters import (
     COVALENT_RADII,
@@ -19,7 +20,6 @@ from gqteaMD.forces.uff_parameters import (
 
 
 UFF_BOND_ORDER_SCALE = 0.1332
-COULOMB_EV_ANGSTROM_PER_E2 = 14.3996454784255
 MINIMUM_SIN_ANGLE = 1.0e-8
 NONBONDED_EXCLUSION_POLICIES = {"none", "exclude_12", "exclude_12_13"}
 LJ_CUTOFF_MODES = {"plain", "shift"}
