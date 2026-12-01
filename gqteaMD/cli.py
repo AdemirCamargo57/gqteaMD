@@ -11,10 +11,12 @@ from pathlib import Path
 
 import numpy as np
 
+from gqteaMD.barostats.c_rescale import CRescaleBarostat
 from gqteaMD.config import load_config
 from gqteaMD.core.cell import Cell
 from gqteaMD.core.constraints import BondConstraint, Rattle, bond_length, detect_h_bond_constraints
 from gqteaMD.core.masses import masses_for_symbols
+from gqteaMD.core.pressure import require_virial
 from gqteaMD.core.state import State, System
 from gqteaMD.core.velocities import initial_velocities
 from gqteaMD.forces.classical import ClassicalForceProvider, HarmonicBond, LennardJonesType
@@ -23,7 +25,7 @@ from gqteaMD.forces.mock import HarmonicForceProvider
 from gqteaMD.forces.uff import UFFForceProvider
 from gqteaMD.forces.xtb import XTBCommandForceProvider, XTBForceProvider
 from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
-from gqteaMD.io.restart import read_restart, read_thermostat_state
+from gqteaMD.io.restart import read_barostat_state, read_restart, read_thermostat_state
 from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
 from gqteaMD.simulation.ensemble import SUMMARY_NAME, prepare_ensemble, run_ensemble, summary_text
@@ -274,6 +276,9 @@ def run_config_command(config_path: str | Path) -> int:
     if resuming and thermostat is not None:
         _restore_thermostat(thermostat, restart_path, state.step)
     force_provider = _build_force_provider(config, base_dir, symbols)
+    barostat = _build_barostat(dynamics_config, thermostat, force_provider)
+    if resuming and barostat is not None:
+        _restore_state(barostat, read_barostat_state, "barostat", restart_path, state.step)
 
     trajectory = output_config.get("trajectory", "TRAJEC.xyz")
     log = output_config.get("log", _default_log_name_from_config(config))
@@ -290,6 +295,7 @@ def run_config_command(config_path: str | Path) -> int:
         force_provider,
         thermostat=thermostat,
         log_pressure=_config_bool(output_config.get("log_pressure", False)),
+        barostat=barostat,
     )
     simulation.run(
         int(dynamics_config["steps"]),
@@ -418,30 +424,63 @@ def _build_thermostat(dynamics_config: dict) -> Thermostat | None:
     )
 
 
-def _restore_thermostat(
-    thermostat: Thermostat, restart_path: Path, step: int
-) -> None:
-    """Continue the thermostat saved in the restart file, or say why it starts fresh.
+def _restore_thermostat(thermostat: Thermostat, restart_path: Path, step: int) -> None:
+    """Continue the thermostat saved in the restart file, or say why it starts fresh."""
+    _restore_state(thermostat, read_thermostat_state, "thermostat", restart_path, step)
+
+
+def _restore_state(target, reader, label: str, restart_path: Path, step: int) -> None:
+    """Continue the thermostat or barostat saved in the restart file, or say why it starts fresh.
 
     The saved state belongs to the restart file's step, so it is used only when the run resumes
     from that step (a GEOMETRY file is written every step, a restart file only every interval).
     """
     name = restart_path.name
-    saved = read_thermostat_state(restart_path)
+    saved = reader(restart_path)
     if saved is None:
-        _note(f"{name} has no thermostat state (no thermostat, or gqteaMD before 0.12): the thermostat starts fresh")
+        _note(f"{name} has no {label} state (no {label}, or gqteaMD before 0.12): the {label} starts fresh")
         return
     restart_step = read_restart(restart_path)[1].step
     if restart_step != step:
         _note(
-            f"the thermostat state in {name} is from step {restart_step} and the geometry from step {step}:"
-            " the thermostat starts fresh"
+            f"the {label} state in {name} is from step {restart_step} and the geometry from step {step}:"
+            f" the {label} starts fresh"
         )
         return
     try:
-        thermostat.load_restart_state(saved)
+        target.load_restart_state(saved)
     except ValueError as error:
-        _note(f"{error}: the thermostat starts fresh")
+        _note(f"{error}: the {label} starts fresh")
+
+
+C_RESCALE_NAMES = {"c-rescale", "crescale", "c_rescale"}
+
+
+def _build_barostat(dynamics_config: dict, thermostat: Thermostat | None, force_provider) -> CRescaleBarostat | None:
+    """Create the barostat of the TOML [dynamics] section, or None; refuse what NPT cannot run with."""
+    name = str(dynamics_config.get("barostat", "none")).strip().lower()
+    if name in {"", "none"}:
+        return None
+    if name not in C_RESCALE_NAMES:
+        raise ValueError(f"Unknown barostat: {name} (use none or c-rescale)")
+    if thermostat is None:
+        raise ValueError("The barostat needs a thermostat (NPT): set [dynamics] thermostat")
+    temperature = dynamics_config.get("temperature_K")
+    if temperature is None:
+        raise ValueError("The barostat needs [dynamics] temperature_K")
+    require_virial(force_provider, "The barostat")
+    if getattr(force_provider, "cutoff_angstrom", None) is None:
+        raise ValueError("The barostat needs a nonbonded cutoff: set [force_provider] cutoff_angstrom")
+    seed = dynamics_config.get("seed")
+    return CRescaleBarostat(
+        pressure_bar=float(dynamics_config.get("pressure_bar", 1.0)),
+        temperature_K=float(temperature),
+        tau_fs=float(dynamics_config.get("barostat_tau_fs", 2000.0)),
+        compressibility_per_bar=float(dynamics_config.get("barostat_compressibility_per_bar", 4.5e-5)),
+        timestep_fs=float(dynamics_config["timestep_fs"]),
+        interval=int(dynamics_config.get("barostat_interval", 10)),
+        seed=None if seed is None else int(seed),
+    )
 
 
 def _note(message: str) -> None:
@@ -593,10 +632,13 @@ def _read_output_restart(config: dict, base_dir: Path, restart_path: str | Path)
     if restart_system.symbols != symbols:
         raise ValueError("GEOMETRY and RESTART files must contain the same atoms in the same order")
 
-    cell_config = config["cell"]
-    cell = Cell(float(cell_config["a"]), float(cell_config["b"]), float(cell_config["c"]))
+    step, time_fs, geometry_cell = _parse_output_restart_comment(comment)
+    if geometry_cell is not None:
+        cell = Cell(*geometry_cell)
+    else:
+        cell_config = config["cell"]
+        cell = Cell(float(cell_config["a"]), float(cell_config["b"]), float(cell_config["c"]))
     system = System(symbols=symbols, masses=np.array(masses_for_symbols(symbols)), cell=cell)
-    step, time_fs = _parse_output_restart_comment(comment)
     state = State(
         positions=positions,
         velocities=velocities,
@@ -622,15 +664,16 @@ def _default_log_name_for_xyz(xyz_path: str | Path) -> str:
     return f"{Path(xyz_path).stem}_gqteaMD.log"
 
 
-def _parse_output_restart_comment(comment: str) -> tuple[int, float]:
-    """Extract step and time metadata from a final Cartesian output comment."""
+def _parse_output_restart_comment(comment: str) -> tuple[int, float, tuple[float, float, float] | None]:
+    """Extract step, time and (when present) the cell from a final Cartesian output comment."""
     values: dict[str, str] = {}
     for item in comment.split():
         if "=" not in item:
             continue
         key, value = item.split("=", 1)
         values[key] = value
-    return int(values.get("step", 0)), float(values.get("time_fs", 0.0))
+    cell = tuple(float(x) for x in values["cell"].split(",")) if "cell" in values else None
+    return int(values.get("step", 0)), float(values.get("time_fs", 0.0)), cell
 
 
 def _build_uff_force_provider(provider_config: dict) -> UFFForceProvider:

@@ -224,3 +224,94 @@ def test_the_logged_conserved_energy_includes_the_barostat(tmp_path):
     expected = (last[header.index("total_eV")] + simulation.thermostat.conserved_energy_term()
                 + barostat.conserved_energy_term(simulation.system))
     assert last[header.index("conserved_eV")] == pytest.approx(expected, abs=2e-8)
+
+
+def _npt_toml(folder, steps, barostat='barostat = "c-rescale"', thermostat='thermostat = "langevin"',
+              provider=None, resume=False):
+    folder.mkdir(exist_ok=True)
+    system, state, _provider = _argon(step=0)
+    atoms = "\n".join(f"Ar {x:.10f} {y:.10f} {z:.10f}" for x, y, z in state.positions)
+    (folder / "argon.xyz").write_text(f"{system.natoms}\nargon\n{atoms}\n")
+    provider = provider or (
+        '[force_provider]\ntype = "classical"\ncutoff_angstrom = 5.0\ntail_correction = true\n'
+        "[force_provider.lennard_jones.Ar]\nepsilon_ev = 0.0104\nsigma_angstrom = 3.40\n"
+    )
+    path = folder / "argon.toml"
+    path.write_text(
+        '[input]\nxyz = "argon.xyz"\n[cell]\na = 11.44\nb = 11.44\nc = 11.44\n'
+        f"[dynamics]\ntimestep_fs = 5.0\nsteps = {steps}\ntemperature_K = 90.0\nseed = 4\n{thermostat}\n"
+        f"{barostat}\npressure_bar = 300.0\nbarostat_tau_fs = 500.0\nbarostat_compressibility_per_bar = 2e-4\n"
+        f"barostat_interval = 5\n{provider}\n"
+        f"[restart]\ninterval = 20\nresume_from_RESTART = {'true' if resume else 'false'}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _log_rows(folder):
+    lines = (folder / "argon_gqteaMD.log").read_text().splitlines()
+    header = lines[0].split()
+    cpu = header.index("CPU_s")
+    return header, {int(l.split()[0]): [v for i, v in enumerate(l.split()) if i != cpu] for l in lines[1:]}
+
+
+def test_a_toml_npt_run_changes_the_box(tmp_path):
+    from gqteaMD.cli import run_config_command
+
+    run_config_command(_npt_toml(tmp_path, steps=20))
+    header, rows = _log_rows(tmp_path)
+    assert header[-4:] == ["volume_A3", "pressure_bar", "density_g_cm3", "conserved_eV"]
+    volume = header.index("volume_A3") - 1  # the CPU column was removed before it
+    assert len({row[volume] for row in rows.values()}) > 1
+
+
+@pytest.mark.parametrize(
+    "changes, message",
+    [
+        ({"thermostat": ""}, r"needs a thermostat \(NPT\)"),
+        ({"barostat": 'barostat = "berendsen"'}, r"Unknown barostat: berendsen \(use none or c-rescale\)"),
+        ({"provider": '[force_provider]\ntype = "harmonic"\n'}, "needs a force provider that computes the virial"),
+        ({"provider": '[force_provider]\ntype = "classical"\n[force_provider.lennard_jones.Ar]\n'
+                      "epsilon_ev = 0.0104\nsigma_angstrom = 3.40\n"}, "needs a nonbonded cutoff"),
+    ],
+)
+def test_the_barostat_requirements_are_clear(tmp_path, changes, message):
+    from gqteaMD.cli import run_config_command
+
+    with pytest.raises(ValueError, match=message):
+        run_config_command(_npt_toml(tmp_path, steps=5, **changes))
+
+
+def test_a_resumed_npt_run_continues_bit_for_bit(tmp_path):
+    from gqteaMD.cli import run_config_command
+    from gqteaMD.io.restart import read_restart
+
+    run_config_command(_npt_toml(tmp_path / "straight", steps=40))
+    run_config_command(_npt_toml(tmp_path / "split", steps=20))
+    run_config_command(_npt_toml(tmp_path / "split", steps=20, resume=True))
+    straight_system, straight = read_restart(tmp_path / "straight" / "RESTART")
+    split_system, split = read_restart(tmp_path / "split" / "RESTART")
+    assert straight.step == split.step == 40
+    np.testing.assert_array_equal(split_system.cell.lengths, straight_system.cell.lengths)
+    np.testing.assert_array_equal(split.positions, straight.positions)
+    np.testing.assert_array_equal(split.velocities, straight.velocities)
+    _header, straight_rows = _log_rows(tmp_path / "straight")
+    _header, split_rows = _log_rows(tmp_path / "split")
+    for step in range(20, 41):
+        assert split_rows[step] == straight_rows[step]
+
+
+def test_geometry_resume_takes_the_cell_from_geometry(tmp_path):
+    from gqteaMD.cli import _read_output_restart
+    from gqteaMD.io.restart import write_restart
+
+    (tmp_path / "GEOMETRY").write_text(
+        "1\nstep=7 time_fs=1.25000000 cell=12.00000000,13.00000000,14.00000000 units=angstrom,angstrom/fs,eV/angstrom\n"
+        "Ar 1 2 3 0.1 0.2 0.3 -1 -2 -3\n",
+        encoding="utf-8",
+    )
+    write_restart(tmp_path / "RESTART", System(["Ar"], np.array([39.948]), Cell(12.0, 13.0, 14.0)),
+                  State(np.ones((1, 3)), np.zeros((1, 3)), np.zeros((1, 3)), energy=0.5, step=7, time_fs=1.25))
+    system, state = _read_output_restart({"cell": {"a": 10.0, "b": 10.0, "c": 10.0}}, tmp_path, tmp_path / "RESTART")
+    np.testing.assert_allclose(system.cell.lengths, [12.0, 13.0, 14.0])
+    assert state.step == 7
