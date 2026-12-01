@@ -75,3 +75,12 @@ def test_angle_parameters_are_checked():
         ClassicalForceProvider(["A"] * 3, [], {}, angles=[HarmonicAngle(0, 1, 2, -1.0, 1.0)])
     with pytest.raises(ValueError, match="Classical angle atoms must be distinct"):
         ClassicalForceProvider(["A"] * 3, [], {}, angles=[HarmonicAngle(0, 1, 0, 1.0, 1.0)])
+    with pytest.raises(ValueError, match=r"Classical angle theta0 must be within \(0, 180\] degrees"):
+        ClassicalForceProvider(["A"] * 3, [], {}, angles=[HarmonicAngle(0, 1, 2, 1.0, 4.0)])
+
+
+def test_angle_atom_index_out_of_range_is_raised_on_the_first_force_call():
+    system, state = _two_waters()
+    provider = ClassicalForceProvider(["OW", "HW", "HW"] * 2, [], {}, angles=[HarmonicAngle(1, 0, 6, 1.0, 1.0)])
+    with pytest.raises(ValueError, match="Classical atom index out of range: 6"):
+        provider.compute(system, state)

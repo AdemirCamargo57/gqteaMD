@@ -1,10 +1,13 @@
 """Vectorized harmonic bonds and angles: energy, analytic forces, virial."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from virial_checks import strain_virial_diagonal
 
 from gqteaMD.core.cell import Cell
+from gqteaMD.core.state import State, System
 from gqteaMD.forces.geometry import harmonic_angles, harmonic_bonds
 
 CELL = Cell(12.0, 12.0, 12.0)
@@ -52,14 +55,9 @@ def test_angle_energy_is_half_k_delta_squared():
 def test_virial_matches_the_box_strain_derivative(kind):
     class _Provider:
         def compute(self, system, state):
-            class _R:
-                pass
-            r = _R()
-            r.energy = (harmonic_bonds(system.cell, state.positions, BOND_I, BOND_J, BOND_K, BOND_R0)[0] if kind == "bonds"
-                        else harmonic_angles(system.cell, state.positions, ANG_I, ANG_J, ANG_K, ANG_KC, ANG_T0)[0])
-            return r
-
-    from gqteaMD.core.state import State, System
+            energy = (harmonic_bonds(system.cell, state.positions, BOND_I, BOND_J, BOND_K, BOND_R0)[0] if kind == "bonds"
+                      else harmonic_angles(system.cell, state.positions, ANG_I, ANG_J, ANG_K, ANG_KC, ANG_T0)[0])
+            return SimpleNamespace(energy=energy)
 
     system = System(["A"] * 6, np.ones(6), CELL)
     state = State(POSITIONS, np.zeros_like(POSITIONS), np.zeros_like(POSITIONS))

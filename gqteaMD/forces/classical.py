@@ -135,7 +135,7 @@ class ClassicalForceProvider:
             raise ValueError("Classical atom_types length must match the number of atoms")
         system.cell.check_cutoff(self.cutoff_angstrom, "The classical cutoff_angstrom")
 
-        topology = self._ensure_topology(system)
+        topology = self._ensure_topology(system, state)
 
         bond_energy, forces, virial = harmonic_bonds(
             system.cell, state.positions, self._bond_index[:, 0], self._bond_index[:, 1],
@@ -187,15 +187,15 @@ class ClassicalForceProvider:
             return self._neighbor_list.pair_count
         return system.natoms * (system.natoms - 1) // 2
 
-    def _ensure_topology(self, system: System) -> ClassicalTopology:
+    def _ensure_topology(self, system: System, state: State) -> ClassicalTopology:
         """Build the topology and its index arrays once, on first use."""
         if self._topology is None:
-            self._topology = self._build_topology(system)
+            self._topology = self._build_topology(system, state)
             self._bond_index = np.array(self._topology.bonds, dtype=int).reshape(-1, 2)
             self._angle_index = np.array(self._topology.angles, dtype=int).reshape(-1, 3)
         return self._topology
 
-    def _build_topology(self, system: System) -> ClassicalTopology:
+    def _build_topology(self, system: System, state: State) -> ClassicalTopology:
         """Check the explicit bonds and angles and collect them, with the nonbonded exclusions."""
         natoms = system.natoms
         for bond in self.bonds:
@@ -232,7 +232,7 @@ class ClassicalForceProvider:
         else:
             i, j = np.triu_indices(natoms, k=1)
         keep = self._has_lj[i] & self._has_lj[j]
-        excluded_keys = self._ensure_topology(system).excluded_keys
+        excluded_keys = self._ensure_topology(system, state).excluded_keys
         if excluded_keys.size:
             keep &= ~np.isin(i.astype(np.int64) * natoms + j, excluded_keys)
         i, j = i[keep], j[keep]
