@@ -30,10 +30,11 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 176 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 195 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
+- Ensemble of seeds: `gqteaMD ensemble <config.toml> --runs N --parallel P` (needs `temperature_K`)
 - Reinstall after `pyproject.toml` version/entry-point changes: `pip install -e . --no-deps`
 - After changing `environment.yml`: update the env, re-run tests, then re-export
   `conda list -n gqteamd-dev --explicit --md5 > environment.lock.txt` in the same branch.
@@ -65,8 +66,11 @@ then outputs/restarts are written.
 - `thermostats/` — `base.py` (`Thermostat` Protocol) + `bussi.py` (CSVR/NVT).
 - `io/` — `xyz.py` (XYZ + GEOMETRY frames), `restart.py` (NumPy `.npz` restart).
 - `simulation/engine.py` — `Simulation` loop, logging, restart writing.
+- `simulation/ensemble.py` — `gqteaMD ensemble`: one run folder per seed, each with a
+  standalone `input.toml` (written by `config.dump_config`), run as `gqteaMD run`
+  subprocesses, then `ensemble_summary.txt`.
 - `cli.py` — argparse + `_build_force_provider` / `_build_thermostat` builders.
-- `config.py` — thin TOML loader.
+- `config.py` — TOML loader, and `dump_config` (TOML writer; stdlib can only read TOML).
 
 ## Conventions / invariants
 

@@ -220,6 +220,21 @@ When `omp_num_threads` is set, gqteaMD passes the value through both
 `OMP_NUM_THREADS` and `MKL_NUM_THREADS` so xTB builds linked against Intel MKL
 honor the same thread count.
 
+## Ensembles Of Runs
+
+One trajectory is one sample. To run the same input with several seeds and
+compare the runs:
+
+```bash
+gqteaMD ensemble input.toml --runs 8 --parallel 4
+```
+
+Each run gets its own folder under `input_ensemble/` with a standalone
+`input.toml` (only the seed differs), and `ensemble_summary.txt` lists every run's
+mean temperature and total-energy range and drift, with the mean and spread over
+the runs. The input needs `[dynamics] temperature_K`, since the seed draws the
+initial velocities.
+
 ## Restart Files
 
 TOML runs can periodically save a restart file named `RESTART`:

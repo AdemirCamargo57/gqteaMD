@@ -106,6 +106,7 @@
             <li><code>gqteaMD run input.toml</code>: every option, paths relative to the input file</li>
             <li><code>gqteaMD run water.xyz --dt-fs 0.5 --time-fs 100 --force-provider xtb</code>: a run straight from an XYZ file</li>
             <li>Restart files at a chosen interval; resume from <code>RESTART</code>, or from the last <code>GEOMETRY</code> snapshot</li>
+            <li><code>gqteaMD ensemble input.toml --runs 8 --parallel 4</code>: the same input with eight seeds, four at a time, and a summary of how the runs differ</li>
             <li>The Windows input builder of gqteaWinToga writes the TOML files</li>
           </ul>
         </div>

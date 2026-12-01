@@ -58,7 +58,11 @@
 <li><a href="#4-running-the-example">4. Running The Example</a></li>
 <li><a href="#5-easy-gaussian-run-from-a-folder-with-an-xyz-file">5. Easy Gaussian Run From A Folder With An XYZ File</a></li>
 <li><a href="#6-input-xyz-file">6. Input XYZ File</a></li>
-<li><a href="#7-configuration-file">7. Configuration File</a></li>
+<li><a href="#7-configuration-file">7. Configuration File</a>
+<ul>
+<li><a href="#ensembles-the-same-input-with-different-seeds">Ensembles: The Same Input With Different Seeds</a></li>
+</ul>
+</li>
 <li><a href="#8-configuration-sections">8. Configuration Sections</a>
 <ul>
 <li><a href="#input"><code>[input]</code></a></li>
@@ -404,6 +408,35 @@ resume_from_GEOMETRY = false
 <pre><code class="language-bash">gqteaMD run path/to/config.toml
 </code></pre>
 <p>Paths inside the configuration file are interpreted relative to the location of the configuration file.</p>
+<h3 id="ensembles-the-same-input-with-different-seeds">Ensembles: The Same Input With Different Seeds</h3>
+<p>One trajectory is one sample. To see how much a result depends on the starting
+velocities, run the same input several times with different seeds:</p>
+<pre><code class="language-bash">gqteaMD ensemble input.toml --runs 8 --parallel 4
+</code></pre>
+<ul>
+<li>gqteaMD makes the folder <code>input_ensemble</code> next to the input, with one folder
+per run (<code>run_001</code>, <code>run_002</code>, ...). Each holds a complete <code>input.toml</code>: your
+input with its own <code>[dynamics] seed</code> and the input geometry named relative to
+the run folder, so <code>gqteaMD run run_003/input.toml</code> repeats that run on its own.</li>
+<li>Run <em>i</em> uses seed <code>seed + i - 1</code>, starting from the input's <code>seed</code> (or 1);
+<code>--seed-start S</code> starts from <code>S</code> instead.</li>
+<li><code>--parallel P</code> runs <code>P</code> runs at a time (default 1), each as its own
+<code>gqteaMD run</code> process writing its screen output to <code>run.out</code> in its folder.
+Keep <code>P</code> times the threads of one run (<code>omp_num_threads</code> for xTB, <code>nproc</code> for
+Gaussian) within the cores you have.</li>
+<li>At the end, <code>ensemble_summary.txt</code> lists every run (seed, status, steps, mean
+temperature, total-energy range and drift) and the mean temperature over the
+runs with its standard deviation. Without a thermostat, the energy range and
+drift check each run; with the Bussi thermostat they are not a check.</li>
+<li>A failed run is named in the summary, with the last line of its <code>run.out</code>, and
+the command then exits with an error; the other runs still finish.</li>
+<li>The input must set <code>[dynamics] temperature_K</code>: the seed draws the initial
+velocities, so without a temperature (or with explicit velocities) every run
+would be the same trajectory, and gqteaMD refuses. An input that resumes from a
+restart is refused too; an ensemble starts every run fresh.</li>
+<li>An existing ensemble folder is never reused: remove it, or choose another with
+<code>--directory</code>.</li>
+</ul>
 <h2 id="8-configuration-sections">8. Configuration Sections</h2>
 <h3 id="input"><code>[input]</code></h3>
 <pre><code class="language-toml">[input]

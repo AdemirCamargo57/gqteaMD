@@ -22,6 +22,7 @@ gqteaMD is a Python molecular dynamics program that uses velocity Verlet integra
 - [5. Easy Gaussian Run From A Folder With An XYZ File](#5-easy-gaussian-run-from-a-folder-with-an-xyz-file)
 - [6. Input XYZ File](#6-input-xyz-file)
 - [7. Configuration File](#7-configuration-file)
+  - [Ensembles: The Same Input With Different Seeds](#ensembles-the-same-input-with-different-seeds)
 - [8. Configuration Sections](#8-configuration-sections)
   - [`[input]`](#input)
   - [`[cell]`](#cell)
@@ -511,6 +512,38 @@ gqteaMD run path/to/config.toml
 ```
 
 Paths inside the configuration file are interpreted relative to the location of the configuration file.
+
+### Ensembles: The Same Input With Different Seeds
+
+One trajectory is one sample. To see how much a result depends on the starting
+velocities, run the same input several times with different seeds:
+
+```bash
+gqteaMD ensemble input.toml --runs 8 --parallel 4
+```
+
+- gqteaMD makes the folder `input_ensemble` next to the input, with one folder
+  per run (`run_001`, `run_002`, ...). Each holds a complete `input.toml`: your
+  input with its own `[dynamics] seed` and the input geometry named relative to
+  the run folder, so `gqteaMD run run_003/input.toml` repeats that run on its own.
+- Run *i* uses seed `seed + i - 1`, starting from the input's `seed` (or 1);
+  `--seed-start S` starts from `S` instead.
+- `--parallel P` runs `P` runs at a time (default 1), each as its own
+  `gqteaMD run` process writing its screen output to `run.out` in its folder.
+  Keep `P` times the threads of one run (`omp_num_threads` for xTB, `nproc` for
+  Gaussian) within the cores you have.
+- At the end, `ensemble_summary.txt` lists every run (seed, status, steps, mean
+  temperature, total-energy range and drift) and the mean temperature over the
+  runs with its standard deviation. Without a thermostat, the energy range and
+  drift check each run; with the Bussi thermostat they are not a check.
+- A failed run is named in the summary, with the last line of its `run.out`, and
+  the command then exits with an error; the other runs still finish.
+- The input must set `[dynamics] temperature_K`: the seed draws the initial
+  velocities, so without a temperature (or with explicit velocities) every run
+  would be the same trajectory, and gqteaMD refuses. An input that resumes from a
+  restart is refused too; an ensemble starts every run fresh.
+- An existing ensemble folder is never reused: remove it, or choose another with
+  `--directory`.
 
 ## 8. Configuration Sections
 

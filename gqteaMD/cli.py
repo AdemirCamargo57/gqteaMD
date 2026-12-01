@@ -26,6 +26,7 @@ from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
 from gqteaMD.io.restart import read_restart
 from gqteaMD.io.xyz import read_geometry, read_xyz
 from gqteaMD.simulation.engine import Simulation
+from gqteaMD.simulation.ensemble import SUMMARY_NAME, prepare_ensemble, run_ensemble, summary_text
 from gqteaMD.thermostats.bussi import BussiThermostat
 
 
@@ -143,16 +144,63 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="On an error, show the full Python traceback instead of a one-line message (for debugging)",
     )
+    ensemble_parser = subparsers.add_parser(
+        "ensemble",
+        help="Run a TOML input several times with different seeds, and summarize the runs",
+    )
+    ensemble_parser.add_argument("input", help="Path to a TOML configuration file (with [dynamics] temperature_K)")
+    ensemble_parser.add_argument("--runs", type=int, required=True, help="Number of runs")
+    ensemble_parser.add_argument(
+        "--seed-start",
+        dest="seed_start",
+        type=int,
+        help="Seed of the first run; run i uses seed-start + i - 1. Default: the input's seed, or 1",
+    )
+    ensemble_parser.add_argument(
+        "--parallel",
+        type=int,
+        default=1,
+        help="Runs at a time (default 1). Keep runs x threads per run within the cores you have",
+    )
+    ensemble_parser.add_argument(
+        "--directory",
+        help="Ensemble folder (default: <input name>_ensemble next to the input); must not exist yet",
+    )
+    ensemble_parser.add_argument(
+        "--traceback",
+        action="store_true",
+        help="On an error, show the full Python traceback instead of a one-line message (for debugging)",
+    )
     args = parser.parse_args(argv)
 
     try:
         if args.command == "run":
             return run_command(args)
+        if args.command == "ensemble":
+            return ensemble_command(args)
     except Exception as exc:
         if getattr(args, "traceback", False):
             raise
         parser.exit(1, f"gqteaMD: error: {exc} (run again with --traceback for details)\n")
     return 2
+
+
+def ensemble_command(args: argparse.Namespace) -> int:
+    """Prepare, run and summarize an ensemble; exit 1 when a run failed."""
+    config_path = Path(args.input)
+    if config_path.suffix.lower() != ".toml":
+        raise ValueError("ensemble needs a .toml configuration file")
+    prepared = prepare_ensemble(config_path, args.runs, args.seed_start, args.directory)
+    root = prepared[0][0].parent
+    print(f"Ensemble of {len(prepared)} runs in {root}, {args.parallel} at a time")
+    results = run_ensemble(prepared, args.parallel)
+    thermostat = str(load_config(config_path).get("dynamics", {}).get("thermostat", "none")).strip().lower() == "bussi"
+    text = summary_text(results, config_path.name, thermostat)
+    (root / SUMMARY_NAME).write_text(text, encoding="utf-8", newline="\n")
+    print()
+    print(text, end="")
+    print(f"Summary written to {root / SUMMARY_NAME}")
+    return 0 if all(r.exit_code == 0 for r in results) else 1
 
 
 def run_command(args: argparse.Namespace | str) -> int:

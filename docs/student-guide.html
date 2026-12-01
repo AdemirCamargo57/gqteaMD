@@ -126,7 +126,7 @@ thermostat_tau_fs = 100.0</code></pre>
         <li>The force method suits the chemistry: GFN2-xTB or your Gaussian method gives sensible geometries and energies for the molecule at rest.</li>
         <li>Your system is an isolated molecule or cluster, or you have argued why gas-phase dynamics answers your question.</li>
         <li>The run is long enough: a quantity averaged over the first and second half of the run gives the same answer.</li>
-        <li>Two or more runs with different <code>seed</code> values agree, within their scatter.</li>
+        <li>Two or more runs with different <code>seed</code> values agree, within their scatter: <code>gqteaMD ensemble input.toml --runs 4</code> runs them and summarizes them (<a href="manual.html#ensembles-the-same-input-with-different-seeds">manual: ensembles</a>).</li>
         <li>The input files (TOML and XYZ) and the gqteaMD version (<code>gqteaMD --version</code>) are saved with the results.</li>
       </ol>
     </section>

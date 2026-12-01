@@ -5,6 +5,13 @@ spirit: before 1.0, a minor version may change the input or the results.
 
 ## Unreleased
 
+### Added
+- `gqteaMD ensemble input.toml --runs N [--parallel P] [--seed-start S]`: the same input run
+  N times with different seeds, P at a time, each in its own folder with a standalone
+  `input.toml`, and an `ensemble_summary.txt` with every run's seed, status, steps, mean
+  temperature and total-energy range and drift, plus the mean and spread over the runs.
+- `gqteaMD.config.dump_config`, which writes a configuration back as TOML.
+
 ## 0.10.0 — 2026-11-30
 
 Bond constraints for 1 fs time steps, and velocity and force trajectories from TOML runs.
