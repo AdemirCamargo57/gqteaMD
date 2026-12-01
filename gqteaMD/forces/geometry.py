@@ -55,9 +55,11 @@ def harmonic_angles(
     norm_v = np.sqrt(np.einsum("pk,pk->p", v, v))
     if np.any(norm_u == 0.0) or np.any(norm_v == 0.0):
         raise ValueError(f"{label} angle has zero atom-atom distance")
-    cosine = np.clip(np.einsum("pk,pk->p", u, v) / (norm_u * norm_v), -1.0, 1.0)
-    theta = np.arccos(cosine)
-    sine = np.maximum(np.sqrt(np.maximum(1.0 - cosine * cosine, 0.0)), MINIMUM_SIN_ANGLE)
+    cross = np.cross(u, v)
+    sine_raw = np.sqrt(np.einsum("pk,pk->p", cross, cross)) / (norm_u * norm_v)
+    cosine = np.einsum("pk,pk->p", u, v) / (norm_u * norm_v)
+    theta = np.arctan2(sine_raw, cosine)
+    sine = np.maximum(sine_raw, MINIMUM_SIN_ANGLE)
     delta = theta - theta0
     energy = 0.5 * k_const * delta * delta
     prefactor = (k_const * delta / sine)[:, None]
@@ -66,4 +68,75 @@ def harmonic_angles(
     force_j = -force_i - force_k
     forces = _scatter(natoms, i, force_i) + _scatter(natoms, j, force_j) + _scatter(natoms, k, force_k)
     virial = u.T @ force_i + v.T @ force_k
+    return float(np.sum(energy)), forces, virial
+
+
+def dihedral_angles(
+    cell: Cell, positions: np.ndarray, i: np.ndarray, j: np.ndarray, k: np.ndarray, l: np.ndarray,
+    label: str = "Classical",
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Dihedral angles phi of i-j-k-l (trans = pi) and dphi/dr for the four atoms.
+
+    Minimum-image chain: i and k relative to j, l relative to k. The gradient is the closed form
+    of Blondel and Karplus (J. Comput. Chem. 17, 1132, 1996): with F = r_i - r_j, G = r_j - r_k,
+    H = r_l - r_k, A = F x G, B = H x G, dphi/dr_i = -|G|/A^2 A, dphi/dr_l = |G|/B^2 B, and the
+    central atoms take the rest (no net force, no torque). phi is computed exactly as UFF's
+    _dihedral_rad does. Where three atoms are (nearly) collinear the gradient is undefined: it is
+    zero there and valid is False (UFF then skips the force, as before).
+    """
+    m = len(i)
+    if m == 0:
+        return np.zeros(0), np.zeros((0, 4, 3)), np.zeros(0, dtype=bool)
+    p_j = positions[j]
+    p_i = p_j + cell.minimum_image_displacement(positions[i] - p_j)
+    p_k = p_j + cell.minimum_image_displacement(positions[k] - p_j)
+    p_l = p_k + cell.minimum_image_displacement(positions[l] - p_k)
+    f, g, h = p_i - p_j, p_j - p_k, p_l - p_k
+    g_norm = np.sqrt(np.einsum("pk,pk->p", g, g))
+    if np.any(g_norm == 0.0):
+        raise ValueError(f"{label} dihedral has zero central-bond distance")
+    b1_unit = -g / g_norm[:, None]
+    v = f - np.einsum("pk,pk->p", f, b1_unit)[:, None] * b1_unit
+    w = h - np.einsum("pk,pk->p", h, b1_unit)[:, None] * b1_unit
+    x = np.einsum("pk,pk->p", v, w)
+    y = np.einsum("pk,pk->p", np.cross(b1_unit, v), w)
+    a, b = np.cross(f, g), np.cross(h, g)
+    a2, b2 = np.einsum("pk,pk->p", a, a), np.einsum("pk,pk->p", b, b)
+    valid = (a2 >= 1.0e-20) & (b2 >= 1.0e-20)
+    phi = np.arctan2(y, x)  # atan2(0, 0) = 0 where v or w vanishes: UFF's _dihedral_rad exactly
+    gradient = np.zeros((m, 4, 3))
+    safe_a2, safe_b2 = np.where(valid, a2, 1.0), np.where(valid, b2, 1.0)
+    grad_i = -(g_norm / safe_a2)[:, None] * a
+    grad_l = (g_norm / safe_b2)[:, None] * b
+    fg = (np.einsum("pk,pk->p", f, g) / (safe_a2 * g_norm))[:, None]
+    hg = (np.einsum("pk,pk->p", h, g) / (safe_b2 * g_norm))[:, None]
+    gradient[:, 0] = grad_i
+    gradient[:, 1] = -grad_i + fg * a - hg * b
+    gradient[:, 2] = -grad_l - fg * a + hg * b
+    gradient[:, 3] = grad_l
+    gradient[~valid] = 0.0
+    return phi, gradient, valid
+
+
+def periodic_torsions(
+    cell: Cell, positions: np.ndarray, i: np.ndarray, j: np.ndarray, k: np.ndarray, l: np.ndarray,
+    k_const: np.ndarray, n: np.ndarray, phase: np.ndarray, label: str = "Classical",
+) -> tuple[float, np.ndarray, np.ndarray]:
+    """sum k [1 + cos(n phi - phase)] over torsion terms (one row per term)."""
+    natoms = len(positions)
+    if len(i) == 0:
+        return 0.0, np.zeros((natoms, 3)), np.zeros((3, 3))
+    phi, gradient, _valid = dihedral_angles(cell, positions, i, j, k, l, label)
+    argument = n * phi - phase
+    energy = k_const * (1.0 + np.cos(argument))
+    d_energy = -k_const * n * np.sin(argument)  # dE/dphi
+    term_forces = -d_energy[:, None, None] * gradient  # (m, 4, 3)
+    forces = np.zeros((natoms, 3))
+    for slot, atoms in enumerate((i, j, k, l)):
+        forces += _scatter(natoms, atoms, term_forces[:, slot])
+    p_j = positions[j]
+    r_ji = cell.minimum_image_displacement(positions[i] - p_j)
+    r_jk = cell.minimum_image_displacement(positions[k] - p_j)
+    r_jl = r_jk + cell.minimum_image_displacement(positions[l] - positions[k])
+    virial = r_ji.T @ term_forces[:, 0] + r_jk.T @ term_forces[:, 2] + r_jl.T @ term_forces[:, 3]
     return float(np.sum(energy)), forces, virial

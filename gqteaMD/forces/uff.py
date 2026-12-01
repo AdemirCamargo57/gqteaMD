@@ -11,6 +11,7 @@ from gqteaMD.core.molecules import Molecules
 from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
+from gqteaMD.forces.geometry import dihedral_angles
 from gqteaMD.forces.neighbors import VerletList
 from gqteaMD.forces.nonbonded import (
     COULOMB_METHODS,
@@ -877,7 +878,20 @@ def _dihedral_gradient(
     positions: np.ndarray,
     torsion: tuple[int, int, int, int],
 ) -> tuple[float, np.ndarray | None]:
-    """The dihedral angle of _dihedral_rad and its gradient with respect to the four atoms.
+    """The dihedral angle and its gradient for one torsion (geometry.dihedral_angles for one row)."""
+    i, j, k, l = (np.array([atom]) for atom in torsion)
+    phi, gradient, valid = dihedral_angles(system.cell, positions, i, j, k, l, label="UFF")
+    return float(phi[0]), (gradient[0] if valid[0] else None)
+
+
+def _dihedral_gradient_scalar_reference(
+    system: System,
+    positions: np.ndarray,
+    torsion: tuple[int, int, int, int],
+) -> tuple[float, np.ndarray | None]:
+    """The scalar form, kept as the reference of the vectorized geometry.dihedral_angles in the tests.
+
+    The dihedral angle of _dihedral_rad and its gradient with respect to the four atoms.
 
     Uses the standard closed form (Blondel and Karplus, J. Comput. Chem. 17 (1996) 1132): with
     F = r_i - r_j, G = r_j - r_k, H = r_l - r_k, A = F x G and B = H x G,
