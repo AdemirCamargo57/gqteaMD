@@ -815,6 +815,20 @@ Notes:
   Langevin thermostat gave 295 K, kinetic-energy fluctuations within 5% of the
   canonical ones, and `conserved_eV` within 8 meV while `total_eV` moved by
   680 meV.
+- A global thermostat (Bussi, Nose-Hoover chain) controls only the total
+  kinetic energy. For flexible molecules started from a lattice or a built
+  configuration, energy flows slowly between whole-molecule motion and internal
+  vibrations, so the parts can sit at different temperatures for tens of
+  picoseconds while the total reads on target, which biases equilibrium
+  properties such as the NPT density. Measured with a Bussi thermostat:
+  ethane (OPLS-AA, 183 K target) had translation, rotation and vibration at
+  241, 237 and 155 K, and TIP3P water (300 K target) at 342, 332 and 93 K. Use
+  the Langevin thermostat to equilibrate such systems and for equilibrium
+  properties: it acts on every atom separately and restores equal sharing. It
+  also damps the dynamics (friction 1/tau), so for transport properties
+  (diffusion, viscosity) equilibrate with Langevin, then switch to Bussi,
+  Nose-Hoover or NVE for the production run. Atoms without internal motion
+  (liquid argon) do not have this problem.
 - The Bussi and Nose-Hoover thermostats rescale every velocity by the same
   factor, so a system that started with zero center-of-mass momentum keeps it,
   and bond constraints stay satisfied. The Langevin noise is drawn without a
@@ -922,9 +936,11 @@ Examples (in `examples/`):
   the mean pressure is -12 +/- 115 bar and the mean temperature 86.9 +/- 4.0 K.
 - `uff_water_box_npt.toml`: 216 water molecules with H-bond constraints.
   `tools/make_water_box.py` places clash-free random orientations. The box
-  starts at 0.70 g/cm^3. UFF is not parameterized for liquid water: with it
-  the box is above 1 bar there (about +280 bar on average) and the barostat
-  lets it expand slowly, to 0.685 g/cm^3 after 10 ps, not yet at equilibrium.
+  starts at 0.70 g/cm^3 and a Langevin thermostat holds 300 K. UFF is not
+  parameterized for liquid water. Over the second half of a 5000-step run
+  (mean +/- standard deviation of the logged values) the density is
+  0.673 +/- 0.005 g/cm^3 and still falling from the start, so it is not yet at
+  equilibrium; the pressure is -12 +/- 358 bar and the temperature 298.3 K.
   The density is UFF's, not water's.
 
 ### `[constraints]` (Bond Constraints)
@@ -1020,13 +1036,13 @@ in gqteaMD. It supports:
 - Lennard-Jones nonbonded interactions, with Lorentz-Berthelot or geometric mixing
 - fixed-charge Coulomb electrostatics, plain or damped shifted-force (DSF)
 - 1-2 and 1-3 exclusions, and scaled 1-4 interactions
+- periodic and OPLS-style dihedral torsions, and AMBER-style improper dihedrals
 - parameters given by atom type, with bonds read from the table or detected
   from the geometry
 - minimum-image distances in the orthorhombic simulation cell
 
-Dihedral torsions and improper dihedrals are not included yet; they come in
-the next version, and a table that asks for them (`dihedral_types`,
-`improper_types`, `missing_dihedrals`) stops with an error. Standard
+Dihedrals and impropers are only used when the table has `dihedral_types` or
+`improper_types` (see below). Standard
 force-field files (AMBER, GROMACS, CHARMM) are not read: you copy the
 parameters into the TOML file, as shown below. Rigid water (SETTLE) is not
 available; for water use `[constraints] h_bonds = true` and a flexible H-O-H
@@ -1130,6 +1146,9 @@ theta0 = 104.52
 ```text
 E_bond  = 1/2 k (r - r0)^2             k in energy/angstrom^2, r0 in angstrom
 E_angle = 1/2 k (theta - theta0)^2     k in energy/rad^2, theta0 in degrees in the file
+E_dih   = sum_n k_n [1 + cos(n phi - delta_n)]     periodic, n = 1..6, delta in degrees in the file
+E_opls  = 1/2 [V1 (1 + cos phi) + V2 (1 - cos 2 phi) + V3 (1 + cos 3 phi) + V4 (1 - cos 4 phi)]
+E_imp   = sum_n k_n [1 + cos(n phi - delta_n)]     the same form, on the improper dihedral
 E_LJ    = 4 eps [(sigma/r)^12 - (sigma/r)^6]
 E_coul  = q_i q_j / (4 pi eps0 r)      plain, or the damped shifted-force form
 ```
@@ -1138,11 +1157,13 @@ Many force fields write `K (x - x0)^2` without the 1/2 (AMBER, OPLS). For
 those, **enter `k = 2 K`**, as the TIP3P example does. With `coulomb = "dsf"`
 the Coulomb energy and force go smoothly to zero at the cutoff (damped shifted
 force, damping `dsf_alpha_per_angstrom`), so no Coulomb jump appears when a
-pair crosses the cutoff. The Lennard-Jones term is a plain cutoff, not
-shifted: its energy jumps by a small amount each time a pair crosses the
-cutoff, so a periodic NVE run still shows a small random drift of the total
-energy from those jumps. Use a thermostat for production runs, as in the
-example below.
+pair crosses the cutoff. By default the Lennard-Jones term is a
+plain cutoff, not shifted: its energy jumps by a small amount each time a pair
+crosses the cutoff, so a periodic NVE run shows a small random drift of the
+total energy from those jumps (about 0.03 eV/ps in the 64-water periodic
+NVE test of the suite, 6 angstrom cutoff). For NVE energy conservation set
+`lj_cutoff_mode = "shift"` (below); for production runs use a thermostat, as
+in the examples below.
 
 **Converting parameters from other force fields:**
 
@@ -1175,18 +1196,71 @@ angles in degrees.
 | `coulomb` | `"plain"` | `"plain"` (bare `q q / r`, cut at `cutoff_angstrom` if one is set) or `"dsf"` (damped shifted force; needs `cutoff_angstrom`). Giving `coulomb` without `charges` or `type_charges` is an error: "Classical coulomb and dsf_alpha_per_angstrom need charges or type_charges". |
 | `dsf_alpha_per_angstrom` | `0.2` | Damping of the DSF form, in 1/angstrom. Like `coulomb`, it needs `charges` or `type_charges`. |
 | `nonbonded_exclusions` | `"exclude_12_13"` | Pairs left out of the nonbonded terms: `"none"`, `"exclude_12"` (bonded pairs) or `"exclude_12_13"` (also the two ends of every angle). |
+| `dihedral_types."A-B-C-D"` | none | Torsion parameters for a type quadruple, in either direction (`A-B-C-D` = `D-C-B-A`; giving both is an error). Give `terms = [{ k, n, phase }, ...]` (periodic, `k` in `energy_unit`, integer `n` from 1 to 6, `phase` in degrees) or `opls = [V1, V2, V3, V4]`, not both. A type may be `X`, which matches any type. Without the table there is no dihedral term. |
+| `improper_types."A-B-C-D"` | none | Improper parameters, `terms` only, with the same periodic form. See the improper ordering below. |
+| `missing_dihedrals` | `"error"` | What to do with a dihedral of the molecule that no `dihedral_types` key matches: `"error"` stops the run with a message naming the key and the atoms, `"zero"` gives it no energy. Needs `dihedral_types`. |
+| `lj_cutoff_mode` | `"plain"` | `"plain"` or `"shift"`; see below. |
 | `lj_14_scale` | `0.5` | Factor on the Lennard-Jones energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.5` too. |
 | `electrostatic_14_scale` | `0.5` | Factor on the Coulomb energy of 1-4 pairs. The default is the OPLS value; AMBER uses `0.8333` (1/1.2). |
 
 The cutoff, neighbor-list and tail-correction keys of the simple form work in
 the same way here.
 
+**Dihedrals.** gqteaMD generates the torsions from the bond graph: every chain
+of three bonds i-j-k-l gets one term, found by the type key
+`type_i-type_j-type_k-type_l` in either direction. `terms` are used as given.
+`opls = [V1, V2, V3, V4]` (in `energy_unit`) is the OPLS form `E_opls` above;
+gqteaMD converts it to periodic terms with `k = V/2` and phase 0 degrees for
+n = 1 and 3, 180 degrees for n = 2 and 4. An OPLS entry with all four values
+zero still matches, and adds nothing (no missing-dihedral error). An `X` in a
+key matches any type. When several keys match, the most specific one (the
+fewest `X`) wins; two different keys that tie at the best specificity are an
+error naming both. A dihedral that no key matches is an error naming the key
+it needed and its atoms, unless `missing_dihedrals = "zero"`. Example, the
+OPLS H-C-C-H torsion of ethane:
+
+```toml
+[force_provider.dihedral_types."HC-CT-CT-HC"]
+opls = [0.0, 0.0, 0.300, 0.0]
+```
+
+**Impropers.** An improper keeps a center atom planar with its three
+neighbors. gqteaMD tries it on every atom with exactly three bonded neighbors,
+in the AMBER order (i, j, k, l): the center is third, the three neighbors are
+ordered by type name (ties by atom index), the first two are i and j and the
+third is l. Write the key in that order, for example `"X-X-C-O"` for a
+carbonyl carbon C with an O and two other neighbors whose types sort before
+`O`:
+
+```toml
+[force_provider.improper_types."X-X-C-O"]
+terms = [{ k = 10.5, n = 2, phase = 180.0 }]
+```
+
+An improper is applied only where a key matches (wildcards allowed, the most
+specific wins, no reversal); an atom with no matching key simply has none, and
+there is no check for missing impropers.
+
+**Lennard-Jones cutoff mode.** With `lj_cutoff_mode = "shift"` the LJ pair
+energy is lowered by its value at the cutoff, so it is zero there; the forces
+do not change. It needs `cutoff_angstrom` and cannot be combined with
+`tail_correction`. It does not switch the force-field mode. Use it when you
+want a periodic NVE run to conserve the total energy: the energy jumps of the
+plain cutoff are then absent. The shifted energy differs from the plain-cutoff
+one by a constant per pair inside the cutoff, so do not compare absolute
+energies between the two modes; the default `"plain"` keeps earlier results
+unchanged. UFF has the same key.
+
+**Checks on the input.** Non-finite numbers (`nan`, `inf`) in the parameters
+are refused. In force-field mode a bond listed twice is an error; legacy files
+still accept it.
+
 **1-3 exclusions and 1-4 pairs come from the bond graph.** In force-field mode,
 gqteaMD finds them from the bonds (explicit, from the table, or detected)
 whether or not you give an `angle_types` table. A force-field run without angle
 terms therefore still excludes the 1-3 pairs and scales the 1-4 pairs.
 
-**Which mode am I in?** If the table uses any of `angle_types`, `charges`,
+**Which mode am I in?** If the table uses any of `angle_types`, `dihedral_types`, `improper_types`, `charges`,
 `type_charges`, `nonbonded_exclusions`, `lj_14_scale` or
 `electrostatic_14_scale`, it is in force-field mode: exclusions come from
 `nonbonded_exclusions`, and the 1-4 scales default to 0.5. Otherwise it is in
@@ -1209,19 +1283,37 @@ only the old keys print nothing.
 
 **Example: flexible TIP3P water box in NPT.**
 `examples/classical_tip3p_water_box_npt.toml` has 216 waters in an 18.6
-angstrom box, 1 fs steps with `[constraints] h_bonds = true`, a Bussi
-thermostat at 300 K, the C-rescale barostat at 1 bar, DSF Coulomb, a cutoff of
+angstrom box, 1 fs steps with `[constraints] h_bonds = true`, a Langevin
+thermostat at 300 K (`thermostat_tau_fs = 100.0`), the C-rescale barostat at 1 bar, DSF Coulomb, a cutoff of
 8.5 angstrom and the tail correction. The input files come from
-`tools/make_water_box.py`. A 20 ps run took about 20 minutes. Over its second
+`tools/make_water_box.py`. A 20 ps run took about 24 minutes. Over its second
 half, the logged values (mean +/- standard deviation) were: density
-0.961 +/- 0.009 g/cm^3 (it starts at 1.00), pressure -16 +/- 796 bar and
-temperature 301.8 K. The density is below real water's 0.997 g/cm^3. The
-DSF Coulomb was checked against an Ewald sum on equilibrated frames: the
-Coulomb pressures agree within about 50 bar out of about -29,500 bar. The
-literature density of rigid TIP3P with Ewald is about 0.98 g/cm^3. The force
+1.011 +/- 0.007 g/cm^3, pressure 12 +/- 714 bar and temperature 299.2 K;
+translation, rotation and vibration temperatures were 299.9, 298.1 and
+300.3 K. The literature density of flexible TIP3P is about 1.0 g/cm^3 (real
+water: 0.997). With a Bussi thermostat the parts of the kinetic energy stayed
+out of balance for tens of ps (see the thermostat section). The DSF Coulomb was checked against an Ewald sum on equilibrated frames: the
+Coulomb pressures agree within about 50 bar out of about -29,500 bar. The force
 field also conserves energy where the cutoff does not interfere: in the test
 suite, 8 flexible TIP3P waters with no cutoff and plain Coulomb, 0.25 fs steps
 and 2000 steps in NVE keep the total energy within 1.1e-3 eV.
+
+**Example: OPLS-AA ethane box in NPT.**
+`examples/classical_ethane_opls_npt.toml` has 125 ethane molecules (types CT
+and HC, OPLS-AA, Jorgensen et al., J. Am. Chem. Soc. 118, 11225, 1996) in a
+23.2 angstrom box at 184 K (ethane's normal boiling point) and 1 bar. It uses
+the H-C-C-H torsion `opls = [0.0, 0.0, 0.300, 0.0]` (kcal/mol), flexible
+angles, constrained C-H bonds with 1 fs steps, DSF Coulomb with a 10 angstrom
+cutoff, the tail correction, 1-4 scales of 0.5, the C-rescale barostat and the
+Langevin thermostat (`thermostat_tau_fs = 100.0`). `tools/make_ethane_box.py`
+makes the start (0.50 g/cm^3). A 30000-step run took about 70 minutes on one
+core. Over its last 15 ps (mean +/- standard deviation of the logged values)
+the density is 0.540 +/- 0.008 g/cm^3 (experiment: about 0.54 g/cm^3 at 184 K),
+the pressure -54 +/- 246 bar and the temperature 185.1 K; translation,
+rotation and vibration temperatures are 186.2, 184.9 and 184.9 K. With a
+Bussi thermostat the same system had them at 241, 237 and 155 K (183 K
+target) and the density came out low; see the thermostat section. An
+independent OPLS-AA calculation confirmed the force field itself.
 
 ## 11. UFF Force Provider
 
@@ -1969,8 +2061,7 @@ Try a smaller timestep and tighter SCF settings.
 
 The first version does not yet include:
 
-- Classical dihedral and improper-dihedral terms (next version). Rigid water
-  (SETTLE) is also not available; use `[constraints] h_bonds` with a flexible angle.
+- Rigid water (SETTLE) is not available for the classical provider; use `[constraints] h_bonds` with a flexible angle.
 - Constraints other than fixed bond lengths (angles, rigid groups); bond
   constraints are available (`[constraints]`).
 - Standard force-field topology readers.

@@ -7,7 +7,7 @@ see [README.md](README.md) and [USER_MANUAL.md](USER_MANUAL.md).
 
 gqteaMD is a modular molecular-dynamics driver built around velocity-Verlet
 integration and swappable force providers. Force backends: `harmonic` (mock,
-for tests/dry runs), `classical` (a fixed-charge force field: harmonic bonds and angles by atom type, Lennard-Jones, plain or DSF Coulomb, 1-2/1-3 exclusions and 1-4 scaling, bond detection, energy units; no dihedrals yet), `uff` (a UFF
+for tests/dry runs), `classical` (a fixed-charge force field: harmonic bonds and angles by atom type, Lennard-Jones, plain or DSF Coulomb, 1-2/1-3 exclusions and 1-4 scaling, periodic and OPLS dihedrals, AMBER-style impropers, wildcard type matching, optional shifted LJ cutoff, bond detection, energy units), `uff` (a UFF
 subset), `xtb` (via xtb-python/ASE or the xTB executable), and `gaussian`
 (single-point forces). Temperature control is available via the Bussi (CSVR),
 Nose-Hoover chain or Langevin thermostat for NVT; the default is NVE; the C-rescale barostat gives NPT for classical and UFF runs. Scope is ground-state classical and quantum
@@ -30,7 +30,7 @@ there is no Windows Python for this project, and the suite does not pass on Wind
 `wsl -e bash -lc 'source ~/miniforge3/etc/profile.d/conda.sh && conda activate gqteamd-dev && cd /mnt/c/gqteaMD/venv/src && <cmd>'`
 
 - Create env (once): `conda env create -f environment.yml`, then `pip install -e . --no-deps`
-- Tests: `python -m pytest -p no:cacheprovider` (currently 447 passing; `-rs` shows
+- Tests: `python -m pytest -p no:cacheprovider` (currently 496 passing; `-rs` shows
   skips — the real Gaussian test skips where `g16` is not on PATH, e.g. CI)
 - Run from TOML: `gqteaMD run <config.toml>`
 - Run from XYZ: `gqteaMD run <geom.xyz> --dt-fs 0.5 --time-fs 10 --force-provider uff`
@@ -62,12 +62,15 @@ calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat`
   - `pressure.py` — `PressureCalculator`: molecular pressure from `State.virial`; `density_g_cm3`.
 - `forces/` — `base.py` defines the `ForceProvider` Protocol and
   `ForceResult(energy, forces, metadata, virial)` (virial 3x3 in eV, `sum d (x) f`; classical and UFF compute it, others return None). Implementations: `mock.py`,
-  `classical.py` (harmonic bonds and angles, LJ, fixed-charge Coulomb plain/DSF, exclusions and 1-4 scaling,
-  parameters by atom type), `classical_params.py` (the TOML parser of the classical provider),
+  `classical.py` (harmonic bonds and angles, periodic/OPLS dihedrals, impropers, LJ (`lj_cutoff_mode` plain or shift),
+  fixed-charge Coulomb plain/DSF, exclusions and 1-4 scaling, parameters by atom type), `classical_params.py`
+  (the TOML parser of the classical provider), `classical_types.py` (`ClassicalTypeTables`: bond, angle, dihedral and
+  improper lookup; `match_torsion` with `X` wildcards, the most specific key wins, a tie is an error;
+  `MISSING_DIHEDRAL_POLICIES`),
   `uff.py` (+ `uff_parameters.py`), `xtb.py`, `gaussian.py`.
   `topology.py` (bond detection; angle, torsion and inversion generation) and `nonbonded.py` (pair selection
   with exclusions and 1-4 scales, Coulomb) are shared by UFF and classical; `geometry.py` holds the vectorized
-  harmonic bonds and angles with the virial.
+  harmonic bonds and angles, `dihedral_angles` (Blondel-Karplus gradient) and `periodic_torsions`, with the virial.
   `neighbors.py` (vectorized pair search, `VerletList`, valid under box rescaling) and
   `pair_kernels.py` (vectorized LJ, plain and damped-shifted-force Coulomb kernels; `reduce_pairs` returns energy, forces and
   the virial `sum d (x) f`) serve the classical and UFF nonbonded terms.
@@ -159,6 +162,9 @@ calls the `ForceProvider`; an optional `Thermostat`, then an optional `Barostat`
   tests, check with `importlib.util.find_spec("xtb")` instead.
 - Anything that computes a temperature or a kinetic-energy target must use
   `system.degrees_of_freedom`, not 3N−3: bond constraints remove one each.
+- Global thermostats (Bussi, NHC) leave flexible molecules started from a lattice with translation and rotation
+  hot and vibrations cold for tens of ps, which biases NPT densities; the molecular NPT examples use Langevin.
+  Check with a translation/rotation/vibration temperature split, not the overall temperature.
 - Random streams: initial velocities use `np.random.default_rng(seed)`, the Bussi/Langevin
   thermostats `[seed, 1]` and the barostat `[seed, 2]` (cli.py). Never give two of them the same
   stream: a Langevin run's first kick would repeat the initial velocities and heat the system.

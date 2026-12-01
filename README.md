@@ -169,16 +169,16 @@ XYZ runs use `--constrain-h-bonds`.
 ## Classical Run
 
 The classical provider supports harmonic bonds and angles, Lennard-Jones and
-fixed-charge Coulomb interactions, exclusions and 1-4 scaling, with parameters
-given by atom type (see section 10 of the user manual):
+fixed-charge Coulomb interactions, exclusions and 1-4 scaling, periodic and
+OPLS dihedrals and improper dihedrals, with parameters given by atom type (see section 10 of the user manual):
 
 ```bash
 gqteaMD run examples/classical_water.toml
 gqteaMD run examples/classical_tip3p_water_box_npt.toml   # flexible TIP3P, NPT
+gqteaMD run examples/classical_ethane_opls_npt.toml       # OPLS-AA ethane, NPT
 ```
 
-Dihedrals, impropers, rigid water (SETTLE) and reading force-field files are
-not included yet.
+Rigid water (SETTLE) and reading force-field files are not included yet.
 
 ## UFF Run
 

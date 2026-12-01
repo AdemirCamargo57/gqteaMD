@@ -11,9 +11,18 @@ spirit: before 1.0, a minor version may change the input or the results.
   damped shifted-force Coulomb, 1-2/1-3 exclusions and 1-4 scaling (`nonbonded_exclusions`,
   `lj_14_scale`, `electrostatic_14_scale`), `combining_rule`, `atom_types = { repeat = [...] }` and
   `detect_bonds` (bonds from the geometry). Harmonic terms are `1/2 k`; a table without these keys
-  behaves as before. Dihedrals and impropers come in the next version.
-- Example: a flexible TIP3P water box in NPT (`examples/classical_tip3p_water_box_npt.toml`;
-  0.961 g/cm^3 over the second half of 20 ps), and an NVE energy-conservation test.
+  behaves as before.
+- Classical dihedrals and impropers: `[force_provider.dihedral_types."A-B-C-D"]` with periodic
+  `terms = [{ k, n, phase }]` or `opls = [V1, V2, V3, V4]` (converted to periodic terms), and
+  `[force_provider.improper_types."A-B-C-D"]` (AMBER ordering, center third). `X` wildcards match
+  any type; the most specific key wins and a tie is an error. `missing_dihedrals = "error" | "zero"`
+  decides what a dihedral with no matching key does.
+- Classical `lj_cutoff_mode = "shift"` (as in UFF): the LJ energy is zero at the cutoff, forces
+  unchanged, so periodic NVE runs conserve energy (needs a cutoff, not with `tail_correction`).
+- Examples: a flexible TIP3P water box in NPT (`examples/classical_tip3p_water_box_npt.toml`;
+  1.011 g/cm^3 over the second half of 20 ps), an OPLS-AA ethane box in NPT
+  (`examples/classical_ethane_opls_npt.toml`; 0.540 g/cm^3 at 184 K, experiment about 0.54), and
+  NVE energy-conservation tests.
 - NPT: a stochastic cell-rescaling barostat, `[dynamics] barostat = "c-rescale"` with
   `pressure_bar`, `barostat_tau_fs`, `barostat_compressibility_per_bar` and `barostat_interval`
   (classical and UFF with a cutoff, with a thermostat). It scales the box and the molecular
@@ -68,6 +77,14 @@ spirit: before 1.0, a minor version may change the input or the results.
   error. A classical table without force-field keys that uses `bond_types`, `detect_bonds`,
   `energy_unit` or `combining_rule` prints a note on stderr that it runs in the old mode (1-2
   exclusions only, no 1-4 scaling); tables with only the old keys print nothing.
+- UFF's dihedral gradient now uses the shared vectorized form (`forces/geometry.py`, also used by
+  the classical torsions), and angles use the atan2 form; UFF results are unchanged.
+- The classical provider refuses non-finite parameter values (`nan`, `inf`), and in force-field
+  mode a bond listed twice is an error (legacy tables still accept it).
+- The molecular NPT examples (TIP3P, UFF water box, ethane) use the Langevin thermostat: a global
+  thermostat (Bussi) left whole-molecule translation and rotation hot and vibrations cold for tens
+  of ps in flexible molecules, which biased the density (the manual's thermostat section has the
+  numbers). Liquid argon stays on Bussi.
 
 ### Fixed
 - The Bussi and Langevin thermostats and the barostat draw their noise from their own random
