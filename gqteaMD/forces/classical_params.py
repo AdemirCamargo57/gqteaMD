@@ -207,6 +207,20 @@ def build_classical_provider(provider_config: dict, symbols: list[str]) -> Class
     if force_field and "exclude_bonded" in provider_config:
         raise ValueError("Classical exclude_bonded is the old switch: with force-field keys use nonbonded_exclusions")
 
+    if ("coulomb" in provider_config or "dsf_alpha_per_angstrom" in provider_config) and not (
+        "charges" in provider_config or "type_charges" in provider_config
+    ):
+        raise ValueError("Classical coulomb and dsf_alpha_per_angstrom need charges or type_charges")
+    if not force_field and any(
+        key in provider_config for key in ("bond_types", "detect_bonds", "energy_unit", "combining_rule")
+    ):
+        print(
+            "Note: this classical table has no force-field keys (angle_types, charges, type_charges, "
+            "nonbonded_exclusions, lj_14_scale, electrostatic_14_scale), so it runs in the old mode: "
+            "only bonded pairs are excluded, with no 1-4 scaling",
+            file=sys.stderr,
+        )
+
     atom_types = _atom_types(provider_config, symbols)
     bonds, bond_pairs = _bonds(provider_config, energy_scale)
     bond_types = _bond_types(provider_config, energy_scale)

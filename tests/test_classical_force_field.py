@@ -388,3 +388,81 @@ def test_detect_bonds_refuses_an_element_without_a_radius_before_any_distance_wo
     nan_state = _state(np.array([[np.nan, 0, 0], [1.0, 0, 0]]))
     with pytest.raises(ValueError, match="has no covalent radius for Na-O"):
         detect_bonds(system, nan_state)
+
+
+def _ring_provider(size, policy="exclude_12_13"):
+    """A regular `size`-ring of atoms with explicit bonds, LJ and charges on every atom."""
+    angle = 2.0 * np.pi * np.arange(size) / size
+    positions = 10.0 + 1.6 * np.column_stack([np.cos(angle), np.sin(angle), np.zeros(size)])
+    bonds = [HarmonicBond(k, (k + 1) % size, 10.0, 1.6 * 2.0 * np.sin(np.pi / size)) for k in range(size)]
+    provider = ClassicalForceProvider(["A"] * size, bonds, {"A": LennardJonesType(0.01, 2.0)},
+                                      charges=[0.1, -0.1] * (size // 2) + [0.0] * (size % 2),
+                                      nonbonded_exclusions=policy, lj_14_scale=0.5, electrostatic_14_scale=0.25)
+    system = System(["X"] * size, np.ones(size), Cell(30.0, 30.0, 30.0))
+    state = _state(positions)
+    provider.compute(system, state)
+    return provider, provider._nonbonded_pairs(system, state, provider.topology)
+
+
+def test_a_four_ring_and_a_five_ring_exclude_every_pair():
+    for size in (4, 5):
+        provider, pairs = _ring_provider(size)
+        assert pairs.i.size == 0, f"{size}-ring left pairs {list(zip(pairs.i, pairs.j))}"
+        # every pair is excluded: none of them is left as a scaled 1-4 pair
+        keys = provider.topology.excluded_keys
+        assert len(keys) == size * (size - 1) // 2
+
+
+def test_a_six_ring_keeps_exactly_the_three_para_pairs_as_scaled_1_4():
+    provider, pairs = _ring_provider(6)
+    assert sorted(zip(pairs.i.tolist(), pairs.j.tolist())) == [(0, 3), (1, 4), (2, 5)]
+    np.testing.assert_allclose(pairs.lj_scale, 0.5)
+    np.testing.assert_allclose(pairs.coulomb_scale, 0.25)
+    assert len(provider.topology.excluded_keys) == 12  # 6 bonds + 6 meta (1-3) pairs
+
+
+def test_exclude_12_alone_leaves_the_1_3_pairs_at_full_scale():
+    chain = ClassicalForceProvider(["A"] * 4, [HarmonicBond(k, k + 1, 10.0, 1.5) for k in range(3)],
+                                   {"A": LennardJonesType(0.01, 2.0)}, charges=[0.1, -0.1, 0.1, -0.1],
+                                   nonbonded_exclusions="exclude_12", lj_14_scale=0.5, electrostatic_14_scale=0.25)
+    system = System(["X"] * 4, np.ones(4), Cell(30.0, 30.0, 30.0))
+    state = _state([[1.0 + 1.5 * k, 2.0 + 0.4 * (k % 2), 3.0 + 0.1 * k] for k in range(4)])
+    chain.compute(system, state)
+    pairs = chain._nonbonded_pairs(system, state, chain.topology)
+    scales = {(int(a), int(b)): (float(lj), float(q))
+              for a, b, lj, q in zip(pairs.i, pairs.j, pairs.lj_scale, pairs.coulomb_scale)}
+    assert scales == {(0, 2): (1.0, 1.0), (1, 3): (1.0, 1.0), (0, 3): (0.5, 0.25)}
+
+
+def test_geometric_combining_rule_tail_correction_uses_the_geometric_sigma():
+    from gqteaMD.forces.pair_kernels import lj_tail_correction
+
+    types = ["A", "B"] * 6
+    lj = {"A": LennardJonesType(0.01, 2.0), "B": LennardJonesType(0.02, 3.0)}
+    system = System(["X"] * 12, np.ones(12), Cell(20.0, 20.0, 20.0))
+    rng = np.random.default_rng(1)
+    state = _state((np.array([[a, b, c] for a in range(3) for b in range(2) for c in range(2)]) * 5.0 + 2.5
+                    + rng.uniform(-0.3, 0.3, (12, 3))))
+    plain = ClassicalForceProvider(types, [], lj, cutoff_angstrom=9.0, combining_rule="geometric")
+    tailed = ClassicalForceProvider(types, [], lj, cutoff_angstrom=9.0, combining_rule="geometric", tail_correction=True)
+    eps = np.sqrt(np.outer([0.01, 0.02], [0.01, 0.02]))
+    sigma = np.sqrt(np.outer([2.0, 3.0], [2.0, 3.0]))
+    energy, pressure = lj_tail_correction(np.array([6.0, 6.0]), eps, sigma, 9.0, system.cell.volume)
+    result, base = tailed.compute(system, state), plain.compute(system, state)
+    assert result.metadata["tail_energy"] == pytest.approx(energy, rel=1e-12)
+    assert result.energy - base.energy == pytest.approx(energy, rel=1e-12)
+    np.testing.assert_allclose(result.virial - base.virial, pressure * system.cell.volume * np.eye(3), rtol=1e-12, atol=1e-15)
+    lb = ClassicalForceProvider(types, [], lj, cutoff_angstrom=9.0, tail_correction=True).compute(system, state)
+    assert lb.metadata["tail_energy"] != pytest.approx(energy, rel=1e-6)
+
+
+def test_forces_with_nonzero_1_4_scales_match_finite_differences():
+    system = System(["X"] * 5, np.ones(5), Cell(30.0, 30.0, 30.0))
+    state = _chain_state()
+    for coulomb in ("plain", "dsf"):
+        options = {"cutoff_angstrom": 12.0} if coulomb == "dsf" else {}
+        provider = _chain_provider(nonbonded_exclusions="exclude_12_13", lj_14_scale=0.5,
+                                   electrostatic_14_scale=0.25, coulomb=coulomb, **options)
+        result = provider.compute(system, state)
+        assert result.metadata["lennard_jones_energy"] != 0.0 and result.metadata["electrostatic_energy"] != 0.0
+        np.testing.assert_allclose(result.forces, _numeric_forces(provider, system, state), rtol=1e-6, atol=1e-8)

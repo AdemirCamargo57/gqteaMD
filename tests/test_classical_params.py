@@ -171,3 +171,41 @@ def test_neutral_charges_print_no_note_and_per_atom_charges_pass_through(capsys)
     provider = build_classical_provider(config, SYMBOLS)
     assert list(provider.charges) == [-0.834, 0.417, 0.417, -0.5, 0.25, 0.25]
     assert "Note:" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("key, value", [("coulomb", "dsf"), ("coulomb", "plain"), ("dsf_alpha_per_angstrom", 0.3)])
+def test_coulomb_options_without_charges_are_refused(key, value):
+    config = _tip3p()
+    del config["type_charges"]
+    config[key] = value
+    config["cutoff_angstrom"] = 8.0
+    with pytest.raises(ValueError, match="Classical coulomb and dsf_alpha_per_angstrom need charges or type_charges"):
+        build_classical_provider(config, SYMBOLS)
+    config["charges"] = [0.0] * 6  # with charges the same table is fine
+    build_classical_provider(config, SYMBOLS)
+
+
+LEGACY_NOTE = (
+    "Note: this classical table has no force-field keys (angle_types, charges, type_charges, nonbonded_exclusions, "
+    "lj_14_scale, electrostatic_14_scale), so it runs in the old mode: only bonded pairs are excluded, "
+    "with no 1-4 scaling"
+)
+
+
+@pytest.mark.parametrize(
+    "extra", [{"bond_types": {"OW-HW": {"k": 1.0, "r0": 1.0}}}, {"detect_bonds": True}, {"energy_unit": "kcal/mol"},
+              {"combining_rule": "geometric"}],
+)
+def test_a_legacy_table_with_new_style_keys_prints_the_old_mode_note(extra, capsys):
+    config = {"type": "classical", "lennard_jones": {"OW": {"epsilon_ev": 0.0067, "sigma_angstrom": 3.1507}}, **extra}
+    build_classical_provider(config, SYMBOLS)
+    assert LEGACY_NOTE in capsys.readouterr().err
+
+
+def test_legacy_tables_with_only_the_old_keys_and_force_field_tables_print_no_note(capsys):
+    config = {"type": "classical", "exclude_bonded": False,
+              "bonds": [{"atoms": [0, 1], "k_ev_per_angstrom2": 45.0, "r0_angstrom": 0.9572}],
+              "lennard_jones": {"O": {"epsilon_ev": 0.0067, "sigma_angstrom": 3.1507}}}
+    build_classical_provider(config, SYMBOLS)
+    build_classical_provider(_tip3p(), SYMBOLS)
+    assert "old mode" not in capsys.readouterr().err

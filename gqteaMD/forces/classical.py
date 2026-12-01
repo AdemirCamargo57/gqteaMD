@@ -101,8 +101,10 @@ class ClassicalForceProvider:
     name (``none``, ``exclude_12``, ``exclude_12_13``) is the force-field mode: pairs are excluded
     by that policy over the whole bond graph (``exclude_bonded`` is ignored), and the 1-4 pairs
     (ends of a torsion) count ``lj_14_scale`` and ``electrostatic_14_scale`` times. Electrostatics
-    (plain 1/r or damped shifted force) is on exactly when ``charges`` is given. LJ pair sigma
-    follows ``combining_rule``; pair epsilon is always the geometric mean.
+    (plain 1/r or damped shifted force) is on exactly when ``charges`` is given. Charges with
+    ``nonbonded_exclusions=None`` use the legacy exclusions (1-2 only), so the 1-3 Coulomb pairs
+    count; the TOML path (``build_classical_provider``) always pairs charges with force-field mode.
+    LJ pair sigma follows ``combining_rule``; pair epsilon is always the geometric mean.
 
     Bonds are the explicit ``bonds``, then ``bond_pairs`` or, with ``detect_bonds``, the pairs found
     from covalent radii at the first force call; the latter take their parameters from
