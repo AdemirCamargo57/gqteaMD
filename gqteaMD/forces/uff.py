@@ -12,7 +12,7 @@ from gqteaMD.core.state import State, System
 from gqteaMD.core.units import COULOMB_EV_ANGSTROM_PER_E2
 from gqteaMD.forces.base import ForceResult
 from gqteaMD.forces.neighbors import VerletList
-from gqteaMD.forces.pair_kernels import coulomb_plain, pair_displacements, reduce_pairs, uff_lennard_jones
+from gqteaMD.forces.pair_kernels import coulomb_dsf, coulomb_plain, pair_displacements, reduce_pairs, uff_lennard_jones
 from gqteaMD.forces.uff_parameters import (
     COVALENT_RADII,
     KCAL_PER_MOL_TO_EV,
@@ -25,6 +25,7 @@ UFF_BOND_ORDER_SCALE = 0.1332
 MINIMUM_SIN_ANGLE = 1.0e-8
 NONBONDED_EXCLUSION_POLICIES = {"none", "exclude_12", "exclude_12_13"}
 LJ_CUTOFF_MODES = {"plain", "shift"}
+COULOMB_METHODS = {"plain", "dsf"}
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,8 @@ class UFFForceProvider:
         lj_cutoff_mode: str = "plain",
         use_neighbor_list: bool = True,
         neighbor_skin_angstrom: float = 2.0,
+        coulomb: str = "plain",
+        dsf_alpha_per_angstrom: float = 0.2,
     ):
         """Configure topology detection and optional nonbonded cutoff."""
         self.bond_detection_scale = float(bond_detection_scale)
@@ -95,6 +98,8 @@ class UFFForceProvider:
         self.lj_cutoff_mode = lj_cutoff_mode
         self.use_neighbor_list = bool(use_neighbor_list)
         self.neighbor_skin_angstrom = float(neighbor_skin_angstrom)
+        self.coulomb = str(coulomb).strip().lower()
+        self.dsf_alpha_per_angstrom = float(dsf_alpha_per_angstrom)
         self._topology: UFFTopology | None = None
 
         if self.bond_detection_scale <= 0:
@@ -111,6 +116,12 @@ class UFFForceProvider:
             raise ValueError(f"UFF lj_cutoff_mode must be one of {sorted(LJ_CUTOFF_MODES)}")
         if self.neighbor_skin_angstrom < 0.0:
             raise ValueError("UFF neighbor_skin_angstrom must be non-negative")
+        if self.coulomb not in COULOMB_METHODS:
+            raise ValueError(f"UFF coulomb must be one of {sorted(COULOMB_METHODS)}")
+        if self.coulomb == "dsf" and self.cutoff_angstrom is None:
+            raise ValueError('UFF coulomb = "dsf" requires cutoff_angstrom')
+        if self.dsf_alpha_per_angstrom < 0.0:
+            raise ValueError("UFF dsf_alpha_per_angstrom must be non-negative")
 
         self._neighbor_list = (
             VerletList(self.cutoff_angstrom, self.neighbor_skin_angstrom)
@@ -172,6 +183,8 @@ class UFFForceProvider:
                 "nonbonded_exclusions": self.nonbonded_exclusions,
                 "lj_14_scale": self.lj_14_scale,
                 "electrostatic_14_scale": self.electrostatic_14_scale,
+                "coulomb": self.coulomb,
+                "dsf_alpha_per_angstrom": self.dsf_alpha_per_angstrom,
                 "lj_cutoff_mode": self.lj_cutoff_mode,
                 "use_neighbor_list": self.use_neighbor_list,
                 "neighbor_skin_angstrom": self.neighbor_skin_angstrom,
@@ -408,7 +421,12 @@ class UFFForceProvider:
         use = pairs.coulomb_scale != 0.0
         i, j, d, scale = pairs.i[use], pairs.j[use], pairs.d[use], pairs.coulomb_scale[use]
         charges = np.asarray(self._topology.charges, dtype=float)
-        pair_energy, pair_force = coulomb_plain(d, scale * charges[i] * charges[j])
+        charge_products = scale * charges[i] * charges[j]
+        if self.coulomb == "dsf":
+            assert self.cutoff_angstrom is not None  # checked in the constructor
+            pair_energy, pair_force = coulomb_dsf(d, charge_products, self.dsf_alpha_per_angstrom, self.cutoff_angstrom)
+        else:
+            pair_energy, pair_force = coulomb_plain(d, charge_products)
         energy, pair_forces, _virial = reduce_pairs(system.natoms, i, j, d, pair_energy, pair_force)
         forces += pair_forces
         return float(energy)

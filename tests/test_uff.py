@@ -667,3 +667,125 @@ def test_uff_coincident_one_four_atoms_name_the_term_that_counts_them(lj_14, exp
     positions[b] = positions[a]
     with pytest.raises(ValueError, match=f"UFF {expected} pair has zero atom-atom distance"):
         provider._nonbonded_pairs(system, state.with_updates(positions=positions))
+
+
+def _reference_scale(provider, pair, one_four):
+    topology = provider.topology
+    if provider.nonbonded_exclusions in {"exclude_12", "exclude_12_13"} and pair in topology.bonded_pairs:
+        return 0.0
+    if provider.nonbonded_exclusions == "exclude_12_13" and pair in topology.angle_pairs:
+        return 0.0
+    return one_four if pair in topology.one_four_pairs else 1.0
+
+
+def _reference_dsf(provider, system, state, alpha):
+    """Damped shifted-force Coulomb as a plain pair loop (math.erfc)."""
+    from math import erfc, exp, pi
+
+    cutoff = provider.cutoff_angstrom
+    shift = erfc(alpha * cutoff) / cutoff**2 + 2.0 * alpha / _sqrt(pi) * exp(-((alpha * cutoff) ** 2)) / cutoff
+    energy, forces = 0.0, np.zeros_like(state.positions)
+    for a, b in _combinations(range(system.natoms), 2):
+        d = system.cell.minimum_image_displacement(state.positions[a] - state.positions[b])
+        r = _sqrt(float(np.dot(d, d)))
+        scale = _reference_scale(provider, (a, b), provider.electrostatic_14_scale)
+        if r > cutoff or scale == 0.0:
+            continue
+        k = scale * COULOMB_EV_ANGSTROM_PER_E2 * provider.topology.charges[a] * provider.topology.charges[b]
+        energy += k * (erfc(alpha * r) / r - erfc(alpha * cutoff) / cutoff + shift * (r - cutoff))
+        radial = k * (erfc(alpha * r) / r**2 + 2.0 * alpha / _sqrt(pi) * exp(-((alpha * r) ** 2)) / r - shift)
+        forces[a] += radial / r * d
+        forces[b] -= radial / r * d
+    return energy, forces
+
+
+@pytest.mark.parametrize("exclusions, coulomb_14", [("exclude_12_13", 1.0), ("exclude_12", 0.8333)])
+@pytest.mark.parametrize("use_list", [True, False])
+def test_uff_dsf_equals_a_pair_loop(exclusions, coulomb_14, use_list):
+    system, state, charges = _ethanol_box()
+    provider = UFFForceProvider(cutoff_angstrom=6.5, charges=charges, nonbonded_exclusions=exclusions,
+                                electrostatic_14_scale=coulomb_14, coulomb="dsf", dsf_alpha_per_angstrom=0.25,
+                                use_neighbor_list=use_list)
+    result = provider.compute(system, state)
+    forces = np.zeros_like(state.positions)
+    energy = provider._compute_electrostatics(system, state, forces)
+    expected_energy, expected_forces = _reference_dsf(provider, system, state, 0.25)
+    assert energy == pytest.approx(expected_energy, rel=1e-10, abs=1e-10)
+    assert result.metadata["electrostatic_energy"] == pytest.approx(expected_energy, rel=1e-10, abs=1e-10)
+    np.testing.assert_allclose(forces, expected_forces, rtol=1e-10, atol=1e-10)
+
+
+def test_uff_coulomb_options_are_checked_and_reported():
+    with pytest.raises(ValueError, match=r"UFF coulomb must be one of \['dsf', 'plain'\]"):
+        UFFForceProvider(cutoff_angstrom=6.0, coulomb="ewald")
+    with pytest.raises(ValueError, match='UFF coulomb = "dsf" requires cutoff_angstrom'):
+        UFFForceProvider(coulomb="dsf")
+    with pytest.raises(ValueError, match="UFF dsf_alpha_per_angstrom must be non-negative"):
+        UFFForceProvider(cutoff_angstrom=6.0, coulomb="dsf", dsf_alpha_per_angstrom=-0.1)
+    system, state, charges = _ethanol_box()
+    metadata = UFFForceProvider(cutoff_angstrom=6.5, charges=charges, coulomb="dsf",
+                                dsf_alpha_per_angstrom=0.3).compute(system, state).metadata
+    assert metadata["coulomb"] == "dsf" and metadata["dsf_alpha_per_angstrom"] == 0.3
+    assert UFFForceProvider().coulomb == "plain"
+
+
+def test_toml_uff_coulomb_keys():
+    from gqteaMD.cli import _build_uff_force_provider
+
+    provider = _build_uff_force_provider({"type": "uff", "cutoff_angstrom": 6.0, "coulomb": "DSF",
+                                          "dsf_alpha_per_angstrom": 0.15})
+    assert provider.coulomb == "dsf" and provider.dsf_alpha_per_angstrom == 0.15
+    default = _build_uff_force_provider({"type": "uff"})
+    assert default.coulomb == "plain" and default.dsf_alpha_per_angstrom == 0.2
+
+
+def _water_box(seed=0):
+    """27 randomly rotated waters on a 3 x 3 x 3 grid (3.1 angstrom) in a 9.3 angstrom box, with
+    TIP3P-like charges and explicit O-H bonds."""
+    from pathlib import Path
+
+    from gqteaMD.core.masses import masses_for_symbols
+    from gqteaMD.io.xyz import read_xyz
+
+    symbols, water, _ = read_xyz(Path(__file__).resolve().parents[1] / "examples" / "water.xyz")
+    assert symbols == ["O", "H", "H"]
+    water = water - water[0]
+    rng = np.random.default_rng(seed)
+    blocks = []
+    for a in range(3):
+        for b in range(3):
+            for c in range(3):
+                q, _r = np.linalg.qr(rng.normal(size=(3, 3)))
+                blocks.append((np.array([a, b, c]) + 0.5) * 3.1 + water @ q.T)
+    positions = np.concatenate(blocks)
+    system = System(symbols * 27, np.array(masses_for_symbols(symbols * 27)), Cell(9.3, 9.3, 9.3))
+    kwargs = {
+        "atom_types": ["O_3", "H_", "H_"] * 27,
+        "bonds": [pair for m in range(27) for pair in ((3 * m, 3 * m + 1), (3 * m, 3 * m + 2))],
+        "charges": [-0.834, 0.417, 0.417] * 27,
+    }
+    return system, positions, kwargs
+
+
+def _nve_total_energy_range(coulomb):
+    from gqteaMD.core.velocities import initial_velocities
+    from gqteaMD.integrators.velocity_verlet import VelocityVerletIntegrator
+
+    system, positions, kwargs = _water_box()
+    provider = UFFForceProvider(cutoff_angstrom=4.5, coulomb=coulomb, dsf_alpha_per_angstrom=0.2, **kwargs)
+    state = State(positions, initial_velocities(system, positions, 300.0, seed=4), np.zeros_like(positions))
+    result = provider.compute(system, state)
+    state = state.with_updates(forces=result.forces, energy=result.energy)
+    integrator = VelocityVerletIntegrator(0.5)
+    totals = []
+    for _ in range(300):
+        state = integrator.step(system, state, provider)
+        totals.append(state.kinetic_energy(system.masses) + state.energy)
+    return float(np.ptp(totals))
+
+
+def test_dsf_conserves_energy_far_better_than_a_plain_coulomb_cutoff():
+    """A 27-water box, 4.5 angstrom cutoff, 150 fs NVE: plain Coulomb jumps whenever a pair
+    crosses the cutoff; DSF goes smoothly to zero there."""
+    plain, dsf = _nve_total_energy_range("plain"), _nve_total_energy_range("dsf")
+    assert dsf < 0.2 * plain
